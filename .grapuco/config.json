@@ -1,0 +1,22 @@
+{
+  "repoId": "02825b92-7c73-4d85-aa21-eae5bb6f4648",
+  "repoName": "power_trading",
+  "server": "https://api.grapuco.com",
+  "language": "python",
+  "features": {
+    "embeddings": true,
+    "dataFlowAnalysis": true
+  },
+  "ignore": [
+    "node_modules",
+    "dist",
+    ".next",
+    ".git",
+    ".grapuco",
+    "__pycache__",
+    "vendor",
+    "target",
+    "build"
+  ],
+  "lastPush": "2026-04-07T19:57:04.086Z"
+}

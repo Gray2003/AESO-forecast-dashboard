@@ -1,0 +1,29 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+AESO/dashboard/dist/
+
+# Environment — NEVER commit real keys
+.env
+.mcp.json
+
+# Julia
+env/Manifest.toml
+
+# IDE
+.vscode/
+.idea/
+
+# MLflow
+mlruns/
+
+# OS
+.DS_Store
+Thumbs.db

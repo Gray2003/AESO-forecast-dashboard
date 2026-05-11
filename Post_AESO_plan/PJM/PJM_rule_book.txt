@@ -1,0 +1,413 @@
+================================================================================
+  PJM MARKET RULE BOOK
+  PJM Interconnection LLC — Wholesale Electricity Market
+  Jurisdiction: 13 US States + District of Columbia
+  FERC-Regulated RTO
+  Last Reviewed: 2026-04
+================================================================================
+
+--------------------------------------------------------------------------------
+SECTION 0: ABBREVIATIONS & DEFINITIONS
+--------------------------------------------------------------------------------
+
+PJM     PJM Interconnection LLC — Regional Transmission Organization & market operator
+FERC    Federal Energy Regulatory Commission — federal energy regulator (US)
+RTO     Regional Transmission Organization — independent grid/market operator
+ISO     Independent System Operator (PJM is both RTO and ISO)
+LMP     Locational Marginal Price — nodal price (Energy + Congestion + Loss)
+DA      Day-Ahead Energy Market — financially binding forward market for next day
+RT      Real-Time Energy Market — 5-minute dispatch market settling at actual LMP
+SCED    Security-Constrained Economic Dispatch — real-time dispatch algorithm
+SCUC    Security-Constrained Unit Commitment — DA commitment algorithm
+BRA     Base Residual Auction — annual capacity auction (primary capacity market)
+IRA     Incremental Auction — supplemental capacity auction (3 per delivery year)
+RPM     Reliability Pricing Model — PJM's capacity market framework
+UCAP    Unforced Capacity — capacity accredited after applying forced outage rate
+ICAP    Installed Capacity — nameplate capacity (raw, before UCAP adjustment)
+FTR     Financial Transmission Right — hedge against congestion cost between nodes
+ARR     Auction Revenue Right — entitlement to bid in FTR auctions
+INC     Increment Offer — virtual supply offer (sell DA, buy RT) → profit if RT < DA
+DEC     Decrement Bid — virtual demand bid (buy DA, sell RT) → profit if RT > DA
+UP TO  Up-to Congestion Transaction — virtual transaction between two nodes
+IMM     Independent Market Monitor — Monitoring Analytics LLC (PJM's market monitor)
+GO      Generation Owner — owns/operates generation registered with PJM
+TO      Transmission Owner — owns transmission infrastructure
+LSE     Load Serving Entity — serves retail load; must hold capacity obligations
+EDC     Electric Distribution Company — distributes power to end users
+QSE     Qualified Scheduling Entity (NOTE: ERCOT term — not used in PJM)
+MP      Market Participant — any entity transacting in PJM markets
+eDART   Electronic Data Acquisition and Reporting Tool — PJM's trading portal
+Markets Gateway — PJM's DA/RT offer submission and scheduling platform
+DM2     Data Miner 2 — PJM's public data API (dataminer2.pjm.com)
+OATT    Open Access Transmission Tariff — governs transmission access
+OA      Operating Agreement — PJM governing document for energy market rules
+RAA     Reliability Assurance Agreement — governs capacity obligations
+ATSI    American Transmission Systems Inc. — TO in PJM
+BGE     Baltimore Gas & Electric — utility in PJM
+AEP     American Electric Power — major utility and zone in PJM
+PECO    Pacific Energy Company (Philadelphia-area utility)
+PSE&G   Public Service Electric & Gas (NJ utility)
+EEI     Eastern Energy Interconnection (informal reference to PJM region)
+NERC    North American Electric Reliability Corporation — reliability standards
+HE      Hour Ending — convention (HE01 = 12AM–1AM ET)
+ET      Eastern Time — PJM's primary time zone (ET, observes DST)
+EPE     Equivalent Planned Energy — measure for capacity accreditation
+CONE    Cost of New Entry — benchmark for setting capacity auction clearing price
+NET CONE — CONE minus projected energy revenues (used to set capacity price)
+VOM     Variable Operations & Maintenance cost
+MEC     Maximum Emergency Capacity — capability under emergency conditions
+EFORd   Equivalent Demand Forced Outage Rate — forced outage rate metric
+MSOC    Make-Whole Settlement for Operating Costs — uplift payment mechanism
+Uplift  Payments above LMP made to ensure cost recovery (out-of-market)
+WSE     Winter Storm Elliott — December 23, 2022 grid emergency event
+BPM     Business Practice Manual — operational procedures (supplements Tariff)
+WH      Western Hub — PJM's most liquid benchmark trading hub
+AEP-DT  AEP-Dayton Hub — Midwest benchmark hub
+
+--------------------------------------------------------------------------------
+SECTION 1: MARKET OVERVIEW
+--------------------------------------------------------------------------------
+
+Structure:
+  - Nodal LMP market with 1,000+ pricing nodes (generators, substations, hubs)
+  - Two energy markets: Day-Ahead (financially binding) + Real-Time (physical)
+  - Separate capacity market (BRA — annual), ancillary services markets
+  - Transmission rights market (FTRs/ARRs) for congestion hedging
+  - Virtual bidding: INCs and DECs allow purely financial participation
+
+Geographic Scope (13 states + DC):
+  Delaware, Illinois, Indiana, Kentucky, Maryland, Michigan, New Jersey,
+  North Carolina, Ohio, Pennsylvania, Tennessee, Virginia, West Virginia, DC
+  (~180 GW peak demand; ~65 million customers)
+
+Price Formation:
+  - LMP = Energy Component + Congestion Component + Loss Component
+  - Congestion = shadow price of binding transmission constraints
+  - Loss = marginal cost of transmission line losses
+  - Energy component is system-wide; congestion and loss are node-specific
+  - DA market clears at DA LMPs; RT market clears at RT LMPs every 5 minutes
+  - Price cap: $2,000/MWh (offer cap); RT price can hit cap during scarcity
+  - Price floor: -$500/MWh (negative prices common during wind/nuclear oversupply)
+
+Key Trading Hubs (aggregated pricing nodes):
+  PJM Western Hub    Most liquid benchmark; reflects system-wide price
+                     Use first for forecasting and strategy development
+  AEP-Dayton Hub     Second most liquid; Midwest focus
+  Eastern Hub        Transmission-constrained; congestion spread vs. Western Hub
+  Northern Illinois Hub (NI Hub) — Chicago area
+  New Jersey Hub     Coastal demand center
+
+Forecast Horizons Relevant to PJM:
+  - 5-min:   RT LMP — tradeable via RT energy offers; volatile
+  - Hourly:  DA LMP shape — primary product for DA market participation
+  - 2-3 hr:  Pre-scheduling window (DA market closes 12:00 PM ET day before)
+             Generators finalize unit commitment and offer curves
+  - Daily:   DA vs RT spread forecast — PRIMARY ALPHA SIGNAL for virtual bidding
+             INC/DEC strategy profit = (RT - DA) spread × MW × hours
+
+Primary Strategy (Virtual Bidding):
+  INC (sell DA, buy RT): profitable when RT LMP < DA LMP
+  DEC (buy DA, sell RT): profitable when RT LMP > DA LMP
+  Neither requires physical assets or transmission rights
+  Virtual bid fees: ~$0.10/MWh (minimal transaction cost)
+  Credit posting required with PJM (see Section 6)
+
+--------------------------------------------------------------------------------
+SECTION 2: STAKEHOLDERS & ROLES
+--------------------------------------------------------------------------------
+
+PJM Interconnection LLC (Market & System Operator):
+  - Operates DA and RT energy markets
+  - Administers capacity markets (BRA, IRAs)
+  - Dispatches generation in real-time via SCED
+  - Administers FTR/ARR auctions
+  - Manages transmission planning
+  - FERC-regulated; must comply with FERC orders
+
+FERC (Federal Regulator):
+  - Approves PJM Tariff, OA, RAA, and all market rule changes
+  - Investigates market manipulation complaints
+  - Can order market design changes (has done so many times)
+  - Does NOT operate the market; delegates to PJM
+
+IMM — Monitoring Analytics LLC (Independent Market Monitor):
+  - Independent of PJM; contracted to monitor market conduct
+  - Publishes annual and quarterly "State of the Market" reports
+  - Can file complaints with FERC against PJM or market participants
+  - Monitors offer mitigation: generators offering above competitive benchmark
+    may have offers mitigated (capped at cost + margin)
+
+Generation Owners (GOs):
+  - Must register each generating unit with PJM (capacity resource or
+    energy-only resource)
+  - Submit energy offers, regulation offers, reserve offers via Markets Gateway
+  - Subject to must-offer requirement for capacity resources
+
+Transmission Owners (TOs):
+  - AEP, PPL, ATSI, BGE, PECO, PSE&G, etc.
+  - Own and maintain transmission; receive regulated transmission revenue
+  - Must provide open, non-discriminatory access (OATT requirement)
+
+Load Serving Entities (LSEs):
+  - Must hold Unforced Capacity (UCAP) obligations equal to their peak load
+    + reserve margin (currently ~15% reserve margin requirement)
+  - Purchase capacity from BRA or bilateral agreements to meet obligation
+  - Buy energy from DA/RT markets or bilateral contracts
+
+Power Marketers & Traders:
+  - May participate in energy, capacity, and FTR markets
+  - Must register with PJM and post credit support
+  - Virtual bidders (INCs/DECs) fall in this category
+
+--------------------------------------------------------------------------------
+SECTION 3: DAY-AHEAD MARKET — OFFER & BID SUBMISSION
+--------------------------------------------------------------------------------
+
+Timeline (all times Eastern Time):
+  T-1 Day:
+    10:00 AM — DA market opens for offer/bid submission
+    12:00 PM NOON — DA offer/bid deadline (HARD CUTOFF)
+                    All energy offers, capacity commitments, virtual bids
+                    must be submitted by this time
+    ~4:00–8:00 PM  — PJM runs SCUC/DA clearing algorithm
+    ~8:00 PM–Midnight — DA clearing results published (DA LMPs, unit commitments)
+  T Day:
+    5-min intervals — RT dispatch via SCED begins at start of operating day
+
+Generator Offer Structure (DA):
+  - Energy offer: price/quantity pairs (up to 10 tranches per unit)
+  - Startup cost, no-load cost, shutdown cost
+  - Minimum run time, minimum down time
+  - Ramp rate (MW/minute)
+  - Offers must not exceed Fuel Cost Policy-derived cost caps (Offer Cap)
+    unless unit has a waiver or is price-taking
+
+Virtual Bid Submission (INCs/DECs):
+  - Submit via Markets Gateway
+  - Deadline: 12:00 PM NOON ET day before (same as physical offers)
+  - Specify: node/hub, MW quantity, price (for INCs) or price (for DECs)
+  - No minimum size; practical minimum ~1 MW for meaningful P&L
+  - Maximum position limited by credit posted with PJM
+  - INCs: offer to sell energy in DA (short DA position)
+  - DECs: offer to buy energy in DA (long DA position)
+
+Offer Mitigation (Generators):
+  - PJM IMM can mitigate offers above the Competitive Offer Benchmark
+  - Mitigation applies primarily in constrained areas and during scarcity
+  - Mitigated offers are replaced with cost-based offers (fuel cost + VOM + margin)
+  - Virtual bidders (INCs/DECs) are NOT subject to offer mitigation
+
+--------------------------------------------------------------------------------
+SECTION 4: REAL-TIME MARKET — DISPATCH & OFFERS
+--------------------------------------------------------------------------------
+
+Dispatch Interval: 5 minutes (SCED runs every 5 minutes)
+
+RT Offer Submission:
+  - Generators may update RT energy offers on a rolling basis
+  - RT offer updates accepted up to ~65 minutes before the operating hour
+  - After that: committed at DA schedule or last-submitted RT offer
+  - Emergency offers: PJM may contact generators directly during system stress
+
+LMP Calculation (Real-Time):
+  - Published every 5 minutes for each pricing node
+  - Interval LMP = Energy + Congestion + Loss for that 5-min interval
+  - Hourly RT LMP = arithmetic mean of 12 interval LMPs
+  - Published via PJM API (DM2) with ~30-minute delay in near-real-time
+    and immediately for registered MPs via Markets Gateway
+
+Ancillary Services (Real-Time):
+  - Regulation (REG): fast-response assets (up and down) to balance ACE
+    Procured day-ahead; selected from hourly offers
+  - Synchronized Reserve (SR): online units that can respond in 10 minutes
+  - Primary Reserve (PR): total of SR + quick-start capacity
+  - Black Start: units capable of energizing grid after blackout
+  - Offers submitted separately; cleared in dedicated ancillary markets
+
+--------------------------------------------------------------------------------
+SECTION 5: CAPACITY MARKET (RPM / BRA)
+--------------------------------------------------------------------------------
+
+Base Residual Auction (BRA):
+  - Annual auction held ~3 years before the delivery year
+    (e.g., BRA for 2027/28 delivery year held in spring 2024)
+  - Procures capacity to meet reliability requirement
+  - Clearing price set by intersection of demand curve (VRR) and supply curve
+  - July 2024 BRA cleared at record $269.92/MW-day — significant structural shift
+    Driven by new BRA accreditation rules (effective 2024-07-01)
+
+Capacity Accreditation Changes (effective 2024-07-01):
+  - New accreditation rules significantly reduced UCAP for intermittent resources
+    (wind, solar) based on performance during peak hours
+  - Gas units' UCAP affected by fuel security performance during WSE (Dec 2022)
+  - All new capacity bids require updated performance assessments
+
+Incremental Auctions (IRAs):
+  - 3 supplemental capacity auctions per delivery year
+  - Handles capacity additions, retirements, and load changes
+  - Conducted ~1 year, 6 months, and 3 months before delivery year
+
+Capacity Obligations (LSEs):
+  - LSEs must hold UCAP equal to their Peak Load Contribution (PLC)
+    × (1 + Reserve Margin %)
+  - Currently: ~15–17% reserve margin requirement (varies by zone)
+  - Shortfall penalty: Net Cone × shortage ratio (expensive)
+
+Capacity Resource Registration:
+  - Physical resources: must pass Interconnection and qualify as Capacity Resource
+  - Demand Response: registered as Curtailment Service Provider (CSP)
+  - Energy Efficiency: registered as EE resource
+  - All must demonstrate performance (tested during emergency events)
+
+--------------------------------------------------------------------------------
+SECTION 6: FINANCIAL TRANSMISSION RIGHTS (FTRs)
+--------------------------------------------------------------------------------
+
+Purpose: Hedge against congestion cost between two pricing nodes
+
+FTR Ownership:
+  - Holders receive (or pay) congestion component of LMP for their path
+  - Profit when actual congestion exceeds FTR price paid at auction
+  - Used by generators to hedge basis risk between generation node and load hub
+
+ARR (Auction Revenue Rights):
+  - Entitlement to bid in FTR auctions at no cost
+  - Allocated annually to existing transmission customers based on historical usage
+  - Must be converted to FTRs via FTR auction to receive financial value
+
+FTR Auction Schedule:
+  - Annual FTR auction: conducted after BRA
+  - Monthly FTR auctions: for near-term hedging
+  - Long-term FTR auction: 3-year products
+
+Relevance for Virtual Bidders:
+  - INC/DEC traders face congestion risk between hub and generator nodes
+  - FTRs can hedge this risk but require separate auction participation
+  - Western Hub FTRs most liquid; recommend starting with hub-level trades
+    where congestion risk is minimal (hub aggregates across nodes)
+
+--------------------------------------------------------------------------------
+SECTION 7: CREDIT & FINANCIAL REQUIREMENTS
+--------------------------------------------------------------------------------
+
+Credit Support Requirements:
+  - All MPs must post credit with PJM before transacting
+  - Acceptable forms: Letter of Credit (LOC), cash, approved bonds
+  - Credit limit = maximum net exposure (DA positions + FTR obligations)
+  - PJM calculates daily credit utilization; breach triggers margin call
+
+Virtual Bidder Credit:
+  - Credit required = estimated maximum financial exposure of INC/DEC portfolio
+  - PJM uses a conservative estimate: full notional value of DA exposure
+  - Practical implication: $1M credit supports ~$500K/day in virtual positions
+    (rough estimate; actual depends on prices and portfolio netting)
+  - Virtual bidding is lower credit burden than physical capacity commitments
+
+Default & Backstop:
+  - If an MP defaults on settlement, PJM socializes the default cost
+    across remaining MPs (via uplift mechanisms)
+  - All MPs share the default risk proportionally to their load share
+
+--------------------------------------------------------------------------------
+SECTION 8: SETTLEMENT & PAYMENT
+--------------------------------------------------------------------------------
+
+DA Settlement:
+  - All DA cleared positions settle at DA LMP
+  - Generators committed DA and dispatched RT settle against DA price for DA MWh
+  - Deviations from DA schedule settle at RT LMP (the "balancing" settlement)
+  - Virtual bids: settle at (RT LMP - DA LMP) for INCs; (DA LMP - RT LMP) for DECs
+
+RT Settlement:
+  - Actual metered generation/load settles against RT LMP
+  - 5-min interval LMPs used for settlement (hourly averages for some products)
+
+Uplift & Make-Whole:
+  - Out-of-market payments to ensure cost recovery for committed units
+  - MSOC (Make-Whole for Operating Costs) paid to units committed by PJM
+    but whose energy revenues don't cover operating costs
+  - Uplift charges allocated to all load MPs proportionally
+
+Settlement Timeline:
+  - Preliminary invoice: T+3 business days
+  - Final invoice: T+60 business days
+  - Dispute window: 90 days from preliminary invoice
+  - Payment due: wire transfer; PJM operates on strict payment schedule
+
+--------------------------------------------------------------------------------
+SECTION 9: COMPLIANCE & MARKET RULES
+--------------------------------------------------------------------------------
+
+Anti-Manipulation Rules:
+  - FERC Anti-Manipulation Rule (Order 670): prohibits fraudulent schemes,
+    material misrepresentations, and deceptive practices in wholesale markets
+  - Economic withholding: offering generation at prices far above cost in a
+    non-competitive manner when the unit would be dispatched anyway
+  - Wash trading: simultaneously buying and selling equivalent positions
+    to create artificial volume without economic purpose
+
+PJM Tariff & OA Obligations:
+  - All MPs must comply with PJM OATT, Operating Agreement, and Business
+    Practice Manuals (BPMs)
+  - PJM updates BPMs routinely; MPs responsible for staying current
+  - Key BPMs: BPM-002 (Energy & Ancillary Services), BPM-006 (FTRs/ARRs),
+    BPM-010 (Capacity Market)
+
+Offer Mitigation:
+  - Physical generators in constrained areas subject to conduct & impact tests
+  - If offer is above competitive benchmark AND affects price → offer mitigated
+  - Virtual bidders NOT subject to mitigation (financial participants)
+
+IMM Reporting:
+  - PJM IMM publishes detailed quarterly State of the Market reports
+  - Historical price analysis, structural break identification, market conduct
+  - Key reference for modeling: documents seasonal patterns, event impacts
+
+Winter Storm Elliott (WSE) — December 23–24, 2022:
+  - RT prices hit $2,000/MWh cap for multiple intervals across PJM
+  - ~40 GW of committed generation failed due to gas supply failures
+    and extreme cold (declared emergency conditions)
+  - FERC launched joint investigation; PJM paid ~$1.8B in make-whole uplift
+  - Post-WSE: new generator weatherization requirements proposed/enacted
+  - Model implication: structural break at 2022-12-23; regime model must
+    include this as a tail-risk regime; spike classification threshold must
+    account for multi-day spikes, not just single-interval spikes
+
+Weatherization Requirements (Post-WSE):
+  - Generators must submit winterization plans annually
+  - Cold weather performance data now included in UCAP accreditation
+
+--------------------------------------------------------------------------------
+SECTION 10: DATA SOURCES & API ACCESS
+--------------------------------------------------------------------------------
+
+PJM Data Miner 2 (DM2): dataminer2.pjm.com
+  - Free registration; API key required
+  - Rate limits: check PJM documentation (typically 5–10 requests/minute)
+  - Pagination: required for large date ranges (max rows per request varies)
+
+Key Endpoints:
+  /rt_hrl_lmps           Hourly RT LMP by hub/zone (use for model training)
+  /da_hrl_lmps           Hourly DA LMP by hub/zone
+  /da_rt_lmp             DA vs RT LMP spread (primary alpha signal)
+  /gen_by_fuel           Generation by fuel type (coal/gas/nuclear/wind/solar)
+  /load_frcstd_7day      7-day ahead load forecast by zone
+  /inst_load             Real-time instantaneous load
+  /da_transcon           DA transmission constraints (congestion signal)
+  /capacity_results_area BRA capacity auction results
+  /ancillary_services    Ancillary service prices (regulation, reserves)
+  /ftr_auction_results   FTR auction clearing prices and volumes
+
+Gas Price Data:
+  - EIA Henry Hub: primary US natural gas benchmark
+  - Transco Zone 6: east coast gas basis (key for PJM eastern zones)
+  - Tetco M3: alternative eastern gas basis
+  - EIA API: free, requires registration at api.eia.gov
+
+Historical Depth:
+  - LMP data: back to 1998 (PJM LMP markets began ~1999)
+  - Recommended training start: 2022-01-01 (captures WSE, new accreditation rules)
+
+================================================================================
+END OF PJM RULE BOOK
+================================================================================

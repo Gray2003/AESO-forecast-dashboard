@@ -1,0 +1,101 @@
+# =============================================================================
+# AESO REM Configuration (Restructured Energy Market)
+# STUB — populated as REM design details are finalised (go-live mid-2027)
+# DAC and DAES markets were REMOVED from REM design in April 2025
+# =============================================================================
+
+market_name: "AESO_REM"
+
+# --- Market Structure (confirmed August 2025) ---
+dispatch_interval_min: 5              # 5-min SCED (down from 10-min SMP)
+price_cap_cad: 1500.0                 # 2027 initial; -> $2,000 in 2032
+price_cap_ultimate_cad: 3000.0        # ramping product ultimate cap
+price_floor_cad: -100.0               # negative floor by 2032
+da_market: false                      # DAC REMOVED April 2025
+rt_market: true
+capacity_market: false                # no separate capacity construct
+ramping_product: true                 # R30 (30-min Ramping Reserve)
+lmp_nodal: true                       # Locational Marginal Pricing
+sced: true                            # Security-Constrained Economic Dispatch
+
+# --- Spike Classification ---
+spike_pct_threshold: 98
+negative_pct_threshold: 2
+spike_rolling_window_days: 90
+
+# --- Training Windows (will update post-REM go-live) ---
+primary_train_start: "2027-07-01"     # placeholder — update at go-live
+extended_train_start: "2021-01-01"    # include pre-REM for transition analysis
+structural_breaks:
+  - "2017-01-01"
+  - "2018-01-01"
+  - "2021-01-01"
+  - "2027-07-01"                      # REM go-live = structural break
+
+# --- Bid Timing (TBD — verify at REM go-live) ---
+bid_deadline_min_before_dispatch: 15  # placeholder
+publication_lag_min: 2
+
+# --- Interties ---
+interties: [MATL, BC]
+
+# --- EMO Staleness (DA-6: regime-conditional) ---
+emo_staleness_base_min: 30
+emo_staleness_prespike_min: 15
+emo_staleness_spike_min: 5
+
+# --- LOLP ---
+lolp_elevated_mw: 500
+lolp_critical_mw: 200
+
+# --- CSD API ---
+gas_subtypes: [SC, Cogen, CC, GFS]
+csd_api_version: v2
+
+# --- Endpoints (PLACEHOLDER — verify at REM go-live) ---
+endpoints:
+  csd: "/v2/csd/summary/current"
+  pool_price: "/v2/price/poolprice"
+  emo: "/v1/emo/current"
+  intertie_flow: "/v1/intertie/actual-flow"
+  adequacy: "/v1/adequacy/current"
+
+# --- Ensemble Combiner ---
+combiner_warmup_intervals: 288        # = 1 dispatch day at 5-min intervals
+score_normalization_method: "skill_score"
+weight_min: 0.05
+weight_max: 0.60
+crps_floor: 1.0e-6
+
+# --- Decision Engine ---
+kelly_fraction: 0.5
+max_position_fraction: 0.20
+n_regimes: 3
+
+# --- Transaction Costs (TBD — expect different under LMP) ---
+normal_tc_mwh: 10.0
+spike_tc_mwh: 30.0
+
+# --- Paper Trading ---
+max_staleness_intervals: 2
+
+# --- Backtest ---
+sharpe_annualisation_factor: 105120   # 365.25 * 24 * 12 (5-min intervals/year)
+refit_frequency_months: 1
+min_walkforward_folds: 12
+training_window_months: 12
+
+# --- AECO Gas Price ---
+aeco_source: "eia_henry_hub_proxy"
+aeco_granularity: "daily"
+aeco_basis_regime_shift_std: 2.0
+
+# --- Causal Discovery ---
+rpcmci_alpha: 0.01
+rpcmci_tau_max: 24                    # higher tau_max for 5-min intervals
+pcmci_prescreen_alpha: 0.01
+min_spike_samples_rpcmci: 5000
+
+# --- Market Power Mitigation (new under REM) ---
+secondary_offer_cap_cad: 400.0        # applies to >= 5% market share
+ftr_transition_years: 8               # financial transmission rights phase-out

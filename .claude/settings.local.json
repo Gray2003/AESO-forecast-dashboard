@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__grapuco__list_repositories",
+      "mcp__grapuco__get_architecture",
+      "mcp__grapuco__get_data_flows",
+      "Bash(python:*)"
+    ]
+  },
+  "disabledMcpjsonServers": [
+    "grapuco"
+  ]
+}

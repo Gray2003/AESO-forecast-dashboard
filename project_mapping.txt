@@ -1,0 +1,819 @@
+================================================================================
+  PROJECT MAPPING — POWER TRADING SYSTEM
+  Reference document for new sessions. Read this instead of scanning source files.
+  Last updated: 2026-04-08
+================================================================================
+
+--------------------------------------------------------------------------------
+1. WHAT THIS PROJECT IS
+--------------------------------------------------------------------------------
+
+A professional-grade algorithmic power trading research and signal-generation
+system targeting AESO (Alberta) and PJM (Pennsylvania-Jersey-Maryland) electricity
+markets. The primary product is a suite of trading strategies on ICE NGX Alberta
+electricity futures contracts, backed by a multi-model ensemble.
+
+The system is fully backtested over 36 out-of-sample walk-forward folds (2023–2026).
+Top strategy (quantile_width): Sharpe 2.58, $1,675,034 CAD total P&L.
+
+This is NOT a deep learning project. It is econometric + statistical modelling:
+  - XGBoost for spike classification (3 classes)
+  - Julia for EGARCH and Markov-switching regime models
+  - EVT (Extreme Value Theory) for tail estimation
+  - PCMCI+ causal discovery for feature selection
+  - Conformal prediction for quantile calibration
+
+Status: Active development. Backtested. Live deployment blocked on ICE NGX feed.
+
+--------------------------------------------------------------------------------
+2. TOP-LEVEL DIRECTORY STRUCTURE
+--------------------------------------------------------------------------------
+
+power_trading/               ← project root
+├── AESO/                    ← Alberta market (PRIMARY; fully built)
+├── PJM/                     ← Pennsylvania-Jersey-Maryland (secondary; mirrors AESO)
+├── ERCOT/                   ← Texas (STUB — rule book only; not built)
+├── NYISO/                   ← New York (STUB — empty; not built)
+├── env/                     ← Julia project environment (Project.toml + Manifest.toml)
+├── venv/                    ← Python 3.11 virtual environment
+├── node_modules/            ← Express.js dependencies
+├── extension/               ← (empty; reserved)
+├── package.json             ← Node.js deps (Express — local API/MCP bridge)
+├── package-lock.json
+├── requirements.txt         ← Python deps
+├── .env                     ← API keys (AESO_API_KEY, EIA_API_KEY, etc.)
+├── .env.example             ← Template for .env
+├── WORKFLOW.txt             ← Daily dev setup instructions (cmd → venv → grapuco → claude)
+├── project_mapping.txt      ← THIS FILE
+└── .mcp.json                ← MCP server config (Grapuco)
+
+Active markets: AESO (full), PJM (full)
+Stub markets: ERCOT, NYISO (future expansion; no code yet)
+
+--------------------------------------------------------------------------------
+3. AESO — FULL ARCHITECTURE (PRIMARY MARKET)
+--------------------------------------------------------------------------------
+
+AESO/
+├── config/
+│   ├── aeso_current.yaml        ← PRODUCTION config (use this)
+│   ├── aeso_rem.yaml            ← REM 2027 placeholder (STUB — not production-ready)
+│   └── ST_Forecast/st_forecast.yaml  ← ST Forecast sub-system config
+│
+├── pipeline/                    ← Layer 1: Data Ingestion & Feature Engineering
+│   ├── ingest.py                ← Live 10-min polling (APScheduler) + historical backfill
+│   ├── backfill_aeso.py         ← Historical API backfill (chunks ≤365 days)
+│   ├── load_csd_csv.py          ← CSD generation CSVs (26 files, 2015–2026)
+│   ├── load_cutplane.py         ← Fort McMurray 500kV cutplane flow (Excel)
+│   ├── load_supply_cushion.py   ← Supply cushion data
+│   ├── build_features.py        ← Materialises features table from raw_api
+│   ├── features.py              ← Feature computation engine (all derived features)
+│   ├── build_contract_prices.py ← ICE NGX contract price synthesis (SHARED with PJM)
+│   ├── strategy_validation_date.py ← OOS holdout date logic
+│   └── validate.py              ← Pre-estimation validation (stationarity, leakage, breaks)
+│
+├── models/                      ← Layer 2: Model Training & Inference
+│   ├── baseline/
+│   │   └── evt_pot.py           ← EVT Peaks-over-Threshold benchmark (Brier score baseline)
+│   ├── classifier.py            ← XGBoost 3-class spike classifier (→ classifier_output table)
+│   ├── regime.jl                ← 3-regime TVTP Markov-switching (Julia) (→ regime_output)
+│   ├── adaptive_regime_model.jl ← Adaptive variant of regime model (Julia)
+│   ├── garch.jl                 ← EGARCH(1,1) conditional volatility (Julia) (→ garch_output)
+│   ├── har_rv.py                ← HAR-RV multi-horizon realized volatility (→ har_rv_output)
+│   ├── combiner.py              ← Ensemble combiner v4 (→ ensemble_output)
+│   ├── price_forecast.py        ← P10–P99 quantile XGBoost forecast (→ forecast_output)
+│   ├── decision.py              ← Live signal engine with Kelly criterion position sizing
+│   ├── fair_value.py            ← Fair value spread engine (S7/S8; production live signal)
+│   ├── diagnostics.py           ← Forecast period diagnostics
+│   ├── saved/                   ← Serialised model artefacts (.pkl, etc.)
+│   └── causal/
+│       └── rpcmci.py            ← PCMCI+ / RPCMCI causal discovery (quarterly; expensive)
+│
+├── backtest/                    ← Layer 3: Backtesting
+│   ├── walk_forward_retail_v2.py ← MAIN strategy library (8 strategies + ExecutionEngine)
+│   ├── walk_forward_oos.py       ← Expanding-window OOS orchestrator (RECOMMENDED)
+│   ├── walk_forward_oos_roll.py  ← Rolling 12-month OOS orchestrator
+│   ├── walk_forward.py           ← Simple single-pass walk-forward (quick iteration only)
+│   ├── oos_analysis.py           ← SHARED analysis engine (Sharpe/Sortino/DD/DM/MC)
+│   └── gen_forecast_calibration.py ← Forecast calibration chart generator
+│
+├── ST_Forecast/                 ← Layer 4: Short-Term Price Forecast Sub-System
+│   ├── run_st_pipeline.py       ← ST orchestrator (weather → features → train → predict)
+│   ├── run_analysis.py          ← Runs 9-phase analysis suite
+│   ├── pipeline/
+│   │   ├── ingest_weather.py    ← Weather API ingestion (imports backfill_weather)
+│   │   ├── backfill_weather.py  ← Historical weather backfill
+│   │   ├── ingest_load_outage.py ← Load/outage data ingestion
+│   │   └── build_features_rt.py ← Real-time ST feature construction
+│   ├── models/
+│   │   ├── forecast_st.py       ← XGBoost quantile ST forecast model
+│   │   └── saved/               ← Saved ST model artefacts
+│   ├── analysis/                ← 9-phase analysis scripts (phase0–8 + tuning)
+│   │   ├── phase0_data_characterization.py
+│   │   ├── phase1_walk_forward.py       (imports build_features_rt.py)
+│   │   ├── phase2_point_accuracy.py
+│   │   ├── phase3_quantile_calibration.py
+│   │   ├── phase4_residual_diagnostics.py
+│   │   ├── phase5_conditional_errors.py
+│   │   ├── phase6_feature_attribution.py (imports build_features_rt.py)
+│   │   ├── phase7_robustness.py          (imports build_features_rt.py)
+│   │   ├── phase8_forecast_conditions.py
+│   │   ├── tune_halflife.py       (imports forecast_st.py)
+│   │   ├── tune_min_train.py      (imports forecast_st.py)
+│   │   ├── tune_naive_blend.py    (imports forecast_st.py)
+│   │   ├── tune_xgb_params.py     (imports forecast_st.py)
+│   │   ├── weather_significance.py  ← Individual variable significance (Spearman/MI/XGB)
+│   │   │   Output: reports/weather/weather_significance.{csv,txt}
+│   │   └── weather_interaction_discovery.py  ← Weather × Grid fundamental bias discovery
+│   │       Finds (weather_anomaly × grid_anomaly) cross-domain products that predict
+│   │       price residuals. Grid vars: ail, supply_cushion, ramp_deficit, wind_cf,
+│   │       solar_cf, wind_penetration, gas_share, load_ramp.
+│   │       Stationarization: regime-conditional + year detrend on price;
+│   │                         monthly anomalies on weather + grid variables.
+│   │       Bias signal (r_bias): OLS(grid | weather) residual → price. IN-SAMPLE OLS
+│   │                             valid for discovery ranking only; use rolling OLS live.
+│   │       Staleness test: splits by hour%6 (fresh=0-1h, stale=4-5h post-GFS pub).
+│   │                       staleness_lift > 0 is consistent with publication-gap hypothesis.
+│   │                       DIAGNOSTIC ONLY — confounded with hour-of-day price patterns.
+│   │       Optional revision mode (--use-revisions): adds {var}_rev6 = diff(6) of key
+│   │                       weather vars to the weather pool. diff(6) approximates the
+│   │                       between-publication GFS forecast change (causal; proxy only).
+│   │       Key flags: --max-combo-size, --max-weather-vars, --max-grid-vars, --use-revisions
+│   │       Output: reports/weather/interaction_discovery_winter.txt
+│   │               reports/weather/interaction_discovery_summer.txt
+│   ├── config/
+│   └── reports/                 ← Analysis output (phase0–8 CSVs, PNGs, TXTs)
+│
+├── dashboard/                   ← Live updating price & forecast dashboard
+│   └── dashboard.py             ← Streamlit app; 30s auto-refresh; reads SQLite directly
+│       Panels: pool price 48h chart + ST forecast fan (P10/P50/P90 ×1h/2h),
+│               generation mix donut, supply cushion gauge, grid fundamentals,
+│               GFS weather strip, regime label, spike probability.
+│       Run: streamlit run AESO/dashboard/dashboard.py
+│
+├── check/                       ← Diagnostic & QA scripts (not in main pipeline)
+│   ├── check_db.py              ← Inspect SQLite tables
+│   ├── check_eia.py             ← Validate EIA data coverage
+│   ├── check_features_coverage.py ← Feature completeness check
+│   ├── check_regime.py          ← Regime output validation
+│   ├── check_signals_v2.py      ← Signal alignment (imports walk_forward_retail_v2)
+│   ├── check_thresholds.py
+│   ├── check_complete.py        ← Backtest completeness check
+│   ├── diagnose_oos.py          ← OOS fold diagnostics
+│   ├── diagnose_s7_s8.py        ← S7/S8 strategy diagnostics
+│   ├── test_classifier_debug.py ← Classifier calibration QA
+│   ├── test_fold31_both.py      ← Fold 31 specific test (imports oos runners + oos_analysis)
+│   ├── test_with_history.py     ← Signal test with full history (imports walk_forward_retail_v2)
+│   ├── test_quick.py
+│   ├── test_regime_stability.py
+│   ├── test_args.py
+│   ├── test_query.py
+│   ├── diag.py
+│   ├── check_archmodels.jl      ← Julia EGARCH unit test
+│   └── test_archmodels.jl / test_marswitching.jl
+│
+├── data/
+│   ├── power_trading.db         ← MASTER SQLite database (WAL mode)
+│   ├── forecast_period_diagnostics.csv
+│   ├── raw/                     ← CSD Generation CSVs (26 files, 2015–2026, ~100 MB each)
+│   ├── reports/
+│   └── sqlite/
+│
+├── analysis_output/             ← Backtest results (expanding window)
+├── analysis_output_full/        ← Full backtest variant
+├── analysis_output_roll/        ← Backtest results (rolling window)
+├── analysis_output_roll_full/   ← Full rolling variant
+│
+├── run_pipeline.py              ← MASTER ORCHESTRATOR (Phases 2–4)
+├── patch_dag.py                 ← Domain-patches causal DAG into config YAML
+├── PIPELINE_RUN_ORDER.txt       ← Step-by-step run instructions
+├── AESO_rule_book.txt           ← AESO market rules reference
+└── Report.md                    ← Full technical report (read this for deep context)
+
+--------------------------------------------------------------------------------
+4. PJM — MIRROR ARCHITECTURE (SECONDARY MARKET)
+--------------------------------------------------------------------------------
+
+PJM/ mirrors AESO/ in structure. Key differences:
+
+  Different files:
+    pipeline/ingest_pjm.py           ← PJM-specific data ingestion
+    pipeline/build_pjm_features.py   ← PJM feature engineering
+    backtest/walk_forward_pjm.py     ← PJM strategy library (mirrors walk_forward_retail_v2)
+
+  Stubs (not yet built):
+    dashboard/__init__.py            ← Future Streamlit dashboard
+    sim/__init__.py                  ← Future simulation environment
+
+  Missing vs AESO (not yet ported):
+    No fair_value.py
+    No adaptive_regime_model.jl
+    No ST_Forecast sub-system
+    No check/ folder
+
+  CRITICAL — Cross-market sharing (PJM imports from AESO):
+    PJM/backtest/walk_forward_oos.py      imports AESO/backtest/oos_analysis.py
+    PJM/backtest/walk_forward_oos_roll.py imports AESO/backtest/oos_analysis.py
+    PJM/backtest/walk_forward_pjm.py      imports AESO/pipeline/build_contract_prices.py
+
+  PJM data stored in: PJM/data/power_trading.db (separate SQLite from AESO)
+  PJM config: PJM/config/  (pjm.yaml — DA + RT market; LMP pricing; lower TCs)
+  Status: Ready for deployment; requires PJM API credentials.
+
+--------------------------------------------------------------------------------
+5. SQLITE DATABASE SCHEMA (AESO/data/power_trading.db)
+--------------------------------------------------------------------------------
+
+Table               | Written by               | Read by
+--------------------|--------------------------|----------------------------------
+raw_api             | ingest.py / backfill_aeso | build_features.py
+features            | build_features.py         | All models + backtest
+assets              | build_features.py         | build_features.py (capacity norm)
+evt_baseline_output | models/baseline/evt_pot.py| (benchmark comparison)
+classifier_output   | models/classifier.py      | combiner.py (REQUIRED)
+regime_output       | models/regime.jl          | combiner.py (REQUIRED)
+garch_output        | models/garch.jl           | combiner.py (graceful degrade)
+har_rv_output       | models/har_rv.py          | combiner.py (graceful degrade)
+ensemble_output     | models/combiner.py        | walk_forward_retail_v2 (REQUIRED)
+forecast_output     | models/price_forecast.py  | walk_forward_retail_v2 (S7/S8)
+fair_value_output   | models/fair_value.py      | (live trading signals)
+
+Walk-forward OOS uses temporary *_oos tables per fold, then swaps back.
+
+--------------------------------------------------------------------------------
+6. END-TO-END DATA FLOW
+--------------------------------------------------------------------------------
+
+External Sources
+  AESO API (pool price/SMP, AIL, SMP history, gen capacity)  — 10-min real-time
+  EIA API (natural gas daily prices — AECO/Henry Hub proxy)
+  AESO CSD CSVs (hourly plant-level generation, 2015–2026)
+  Fort McMurray cutplane Excel (500kV transmission flow)
+  Weather API (for ST_Forecast sub-system)
+         │
+         ▼
+  INGESTION
+  pipeline/backfill_aeso.py  — historical API backfill (chunks ≤365 days)
+  pipeline/ingest.py         — live 10-min polling (APScheduler BackgroundScheduler)
+  pipeline/load_csd_csv.py   — manual CSV batch load
+  pipeline/load_cutplane.py  — manual Excel load
+         │
+         ▼ (raw_api table — all payloads stored as JSON)
+         │
+  FEATURE ENGINEERING
+  pipeline/build_features.py + features.py
+  → features table (point-in-time: interval_ts + available_at columns)
+  → assets table (monthly installed capacity by fuel type from CSD)
+  Key features: supply_cushion, ramp_deficit, merit_order_slope,
+                wind_gen, gas_gen, temperature_adjusted_cap,
+                net_generation_imbalance, lolp_indicator, aeco_hh_basis
+         │
+         ├──────────────────────────────────────────────────────────────────┐
+         ▼                                                                  │
+  PARALLEL MODEL FITTING                                                    │
+                                                                            │
+  evt_pot.py → evt_baseline_output (benchmark Brier score)                  │
+  classifier.py → classifier_output [XGBoost 3-class: neg/normal/spike]    │
+  regime.jl → regime_output [3-regime TVTP Markov-switching; Julia]         │
+  garch.jl → garch_output [EGARCH(1,1) conditional vol; Julia]              │
+  har_rv.py → har_rv_output [HAR-RV multi-horizon realized vol]              │
+         │                                                                  │
+         └────────────── classifier_output (REQUIRED) ────────────────────►│
+         └────────────── regime_output (REQUIRED) ────────────────────────►│
+         └────────────── garch_output (optional; graceful degrade) ────────►│
+         └────────────── har_rv_output (optional; graceful degrade) ────────►│
+                                                                            ▼
+                                                               combiner.py
+                                                        → ensemble_output (REQUIRED by backtest)
+                                                          Formula: P_raw = P_classifier
+                                                                   × regime_modifier (±5%)
+                                                                   × vol_modifier (±5%)
+                                                                   → isotonic recalibration
+         │
+         ▼
+  QUANTILE PRICE FORECAST
+  price_forecast.py → forecast_output (P10/P25/P50/P75/P90/P95/P99)
+  [One XGBRegressor per quantile; EVT tail correction at P99 when spike_prob high]
+         │
+         └─── ensemble_output ──────────────────────────────────────────────►│
+         └─── forecast_output (needed for S7/S8 only) ──────────────────────►│
+                                                                             ▼
+                                                         walk_forward_oos.py (expanding)
+                                                          OR
+                                                         walk_forward_oos_roll.py (rolling)
+                                                         [per-fold: retrain ALL models,
+                                                          call walk_forward_retail_v2 per fold]
+                                                                             │
+                                                                             ▼
+                                                                    oos_analysis.py
+                                                              analysis_output/ (charts, CSVs,
+                                                                               summary.txt)
+
+LIVE TRADING PATH (post-backtest validation):
+  ingest.py (continuous 10-min) → features → models → ensemble_output
+  → decision.py (Kelly sizing for S1-S6) OR fair_value.py (S7/S8 spread signals)
+
+ST FORECAST SUB-SYSTEM (parallel track):
+  Weather API → ingest_weather.py → weather table
+  AESO load/outage API → ingest_load_outage.py → load/outage table
+  → build_features_rt.py → ST features
+  → forecast_st.py (XGBoost quantile) → ST predictions
+  Orchestrated by: run_st_pipeline.py
+
+--------------------------------------------------------------------------------
+7. MODEL DEPENDENCY CHAIN (STRICT ORDER)
+--------------------------------------------------------------------------------
+
+1. features table         (build_features.py)          [gateway; nothing works without this]
+2. evt_baseline_output    (evt_pot.py)                  [benchmark only; not blocking]
+3. classifier_output      (classifier.py)               [REQUIRED by combiner]
+4. regime_output          (regime.jl -- Julia)          [REQUIRED by combiner]
+5. garch_output           (garch.jl -- Julia)           [optional; combiner degrades gracefully]
+6. har_rv_output          (har_rv.py)                   [optional; combiner degrades gracefully]
+7. ensemble_output        (combiner.py)                 [REQUIRED by backtest]
+8. forecast_output        (price_forecast.py)           [REQUIRED for S7/S8 only]
+9. BACKTEST               (walk_forward_oos.py)         [per-fold retrains steps 3–8]
+
+run_pipeline.py covers steps 1–8.
+Step 9 must be run separately (walk_forward_oos.py).
+
+Master orchestrator shortcut:
+  python run_pipeline.py --config config/aeso_current.yaml
+  python backtest/walk_forward_oos.py --config config/aeso_current.yaml --run --folds 36 --parallel
+
+Skip Julia (if unavailable):
+  python run_pipeline.py --config config/aeso_current.yaml --skip-julia
+  (Note: Sharpe degrades ~2.58 → ~1.8 without regime/GARCH)
+
+Resume from step N:
+  python run_pipeline.py --config config/aeso_current.yaml --from-step 7
+
+--------------------------------------------------------------------------------
+8. THE 8 TRADING STRATEGIES
+--------------------------------------------------------------------------------
+
+All defined in: AESO/backtest/walk_forward_retail_v2.py
+ExecutionEngine class handles slippage + transaction costs per trade.
+
+S1 — flat_directional     : P50 directional vs 30-day trailing mean; regime-conditioned
+S2 — spread               : Peak/off-peak spread (XDV vs XDU); Sharpe 0.32 — UNDERPERFORMS
+S3 — superpeak            : Super-peak (XDW HE17-22) premium vs Flat; Sharpe 0.49 — MARGINAL
+S4 — regime_multi         : Regime-dependent sizing on Flat (full/half/none by regime)
+S5 — fundamental_gated    : flat_directional gated by supply_cushion + ramp_deficit thresholds
+S6 — [pure fundamental]   : No model; physics-only signals
+S7 — fair_value           : NGX proxy vs market price spread (needs forecast_output) Sharpe 2.65
+S8 — quantile_width       : Position size ∝ narrowness of P10-P90 interval; Sharpe 2.58 ★TOP
+
+Top performers: S7 (fair_value), S8 (quantile_width) — both require Phase 4 forecast_output.
+Candidates for removal: S2 (spread), S3 (superpeak) — Sharpe < 0.5; not relied on in live.
+
+ICE NGX contract types traded:
+  XDT = Flat      (HE01–24, every day)
+  XDV = Peak      (HE08–23, Mon–Sat, non-NERC holiday)
+  XDU = Off-Peak  (HE01-07 + HE24, or full 24h on Sunday/holiday)
+  XDW = Super-Peak (HE17–22, every day)
+
+Transaction costs (regime-conditional):
+  Normal regime: $10/MWh
+  Spike regime:  $30/MWh
+  Position size: 5 MW (fixed; conservative vs ~50 MW market depth)
+
+--------------------------------------------------------------------------------
+9. WALK-FORWARD OOS ARCHITECTURE
+--------------------------------------------------------------------------------
+
+36 folds, 2023–2026.
+Fold 1:  Train 2021–2022-12 | Eval 2023-01
+Fold 36: Train 2021–2025-11 | Eval 2025-12
+
+Per fold:
+  1. Retrain: classifier → regime.jl → garch.jl → har_rv → combiner → price_forecast
+  2. Write predictions to *_oos temp tables
+  3. Swap live ↔ OOS tables
+  4. Run walk_forward_retail_v2 on OOS window only
+  5. Restore live tables
+  6. Concatenate fold P&L to aggregate
+
+FIX-9 (CRITICAL): Regime label alignment across folds.
+  Each fold's Markov-switching model assigns regime labels arbitrarily.
+  Labels are aligned post-fit via mean price ordering:
+    lowest mean price regime → 0 (Base)
+    middle → 1 (Pre-Spike)
+    highest mean price regime → 2 (Spike)
+  Uses two-pass rename to prevent label collision.
+
+oos_analysis.py (SHARED by both AESO and PJM OOS runners) produces:
+  - Per-strategy P&L, Sharpe, Sortino, Calmar, Win Rate, Max Drawdown
+  - Monthly P&L breakdown
+  - DM tests (pairwise strategy vs benchmark; Bonferroni corrected)
+  - Monte Carlo Sharpe significance (shuffled returns null distribution)
+  - Charts: equity curves, drawdown, monthly heatmap, return distribution
+
+--------------------------------------------------------------------------------
+10. KEY CONFIG PARAMETERS (aeso_current.yaml)
+--------------------------------------------------------------------------------
+
+market:
+  dispatch_interval_min: 10        ← AESO is real-time only (no DA market)
+  price_cap_cad: 999.99            ← Regulatory cap
+  spike_pct_threshold: 98          ← Rolling 90-day 98th percentile for spike label
+  primary_train_start: 2021-01-01  ← Post-structural-break training start
+  extended_train_start: 2015-01-01 ← EVT tail fitting only
+
+structural_breaks: [2017, 2018, 2021]  ← Carbon pricing + gas crisis
+
+causal_dag: (embedded)              ← Output of rpcmci.py; patched 2026-03-15
+  Base regime: parents = [supply_cushion, ail]
+  Pre-spike:   parents = [supply_cushion, ramp_deficit, gas_gen, wind_gen]
+  Spike:       parents = [ramp_deficit, gas_gen, temperature_adjusted_cap]
+
+trading:
+  ngx_mw: 5                        ← Position size (MW)
+  normal_tc_mwh: 10.0              ← Normal transaction cost (CAD/MWh)
+  spike_tc_mwh: 30.0               ← Spike transaction cost (CAD/MWh)
+  kelly_fraction: 0.5              ← Half-Kelly (conservative)
+  max_kelly_fraction: 0.25         ← Hard cap on position
+
+ensemble:
+  weight_min: 0.05
+  weight_max: 0.6
+  score_normalization_method: skill_score
+
+backtest:
+  sharpe_annualisation_factor: 52560  ← 10-min intervals per year
+  refit_frequency_months: 1
+  min_walkforward_folds: 12
+  training_window_months: 12
+
+fv (fair value engine):
+  fv_buy_pct: 55                   ← Rolling pctl threshold for long entry
+  fv_sell_pct: 45                  ← Rolling pctl threshold for short entry
+  fv_win_prob_floor: 0.45          ← Min Kelly win prob (prevents noisy early-fold kills)
+
+oas_holdout_start: 2025-01-01      ← Hard holdout; never touches training
+
+causal_dag_estimated: 2026-03-04   ← Re-run rpcmci.py if >6 months old
+
+--------------------------------------------------------------------------------
+11. FEATURE ENGINEERING DETAILS
+--------------------------------------------------------------------------------
+
+Point-in-time discipline: every row has interval_ts (observation period) AND
+available_at (when data was published). FIX-4 halts pipeline if any feature
+has available_at > bid_deadline (lookahead bias check).
+
+Key derived features (computed in pipeline/features.py):
+
+Feature                    | Description
+---------------------------|--------------------------------------------------
+supply_cushion             | Installed capacity − load − reserves (primary margin)
+ramp_deficit               | Required ramp − available fast-start capacity
+merit_order_slope          | dP/dQ from energy merit order (price sensitivity)
+net_generation_imbalance   | Scheduled − dispatched (dispatch deviation signal)
+wind_ramp_forecast         | Δ(wind speed) over 30 min (renewable supply shock)
+temperature_adjusted_cap   | Gas gen capacity with temperature derating (0.5%/°C >15°C)
+lolp_indicator             | 1 if supply_cushion < 500 MW (loss-of-load flag)
+emo_staleness_flag         | 1 if EMO is stale (wider price uncertainty)
+spike_threshold            | Rolling 90-day 98th percentile (dynamic threshold)
+aeco_hh_basis              | AECO − Henry Hub differential (gas basis risk)
+forecast_pool_price        | AESO 2h-ahead published price forecast
+aeco_monthly_ref           | Monthly gas reference price (CAD/GJ)
+next_day_flat_price        | D+1 mean pool price (supervised target label)
+
+EMO staleness thresholds (regime-conditional, DA-6):
+  Base regime: stale after 30 min
+  Pre-spike:   stale after 15 min
+  Spike:       stale after 5 min
+
+Assets table (FIX-27): Monthly installed capacity by fuel type from CSD max_capability.
+Replaces rolling-maximum proxy which underestimated capacity during wind build-out.
+
+ST_Forecast feature engineering (build_features_rt.py → features_st table):
+
+  Lagged price:
+    pool_price_lag1/2/3/6/12/24  — intraday + same-hour-yesterday signals
+    price_vol_6h                 — short-window vol (ARCH clustering)
+
+  Seasonality (unambiguous; no interaction assumed):
+    month_sin / month_cos        — smooth annual cycle encoding
+    is_heating_season            — hard gate: 1 if Oct–Mar, 0 otherwise
+
+  Single-variable weather transforms:
+    cold_below_freezing          — max(0, −temp_2m): freeze risk, zero in summer
+    temp_revision                — Δtemp_2m from prior GFS run (forecast surprise)
+    snow_revision                — Δsnow_depth from prior GFS run (forecast surprise)
+    snow_depth_heating           — snow_depth × is_heating_season (winter-scoped)
+
+  Compound/interaction features: NOT pre-assumed.
+    Run weather_significance.py --interactions first to discover which pairwise
+    products of GFS variables are statistically significant (gain_heating > 0.02,
+    p_heating < 0.01) and winter-specific (gain_non_heating ≈ 0).
+    Only validated pairs are then added to build_features_rt.py and st_forecast.yaml.
+
+  DESIGN PRINCIPLE: weather variables (especially snow_depth) are zero ~75% of
+  the year, giving near-zero XGBoost split gain individually. The price signal
+  is context-dependent: the same variable can be irrelevant in summer and critical
+  in winter, and its effect compounds with other variables in ways that vary by
+  event — sometimes 2 factors, sometimes 4 or more. No combination size is assumed.
+
+  Interaction discovery workflow:
+    1. python analysis/weather_interaction_discovery.py --max-order 3   (fast)
+       python analysis/weather_interaction_discovery.py --max-order 5   (thorough)
+       → reports/weather/interaction_discovery.txt
+    2. From the ranked output: take combinations with gain_heating > 0, p < 0.01,
+       and high gain_heat / low gain_non_heat (genuine winter-specific interaction)
+    3. Add product of ANOMALIES (not raw) to build_features_rt.py
+    4. Register in st_forecast.yaml under weather_interactions
+    5. Re-run phase6_feature_attribution.py to confirm importance lift
+
+  Stationarization (critical — done inside weather_interaction_discovery.py):
+    - Price: regime-conditional mean removed, then year-within-regime mean removed
+      (prevents spurious correlations from regime or structural-period level effects)
+    - Weather: monthly climatological mean subtracted (anomalies, not raw values)
+    Without this, correlations reflect "it is generally winter" rather than
+    "this event was more extreme than a typical winter day."
+
+--------------------------------------------------------------------------------
+12. MODEL DETAILS SUMMARY
+--------------------------------------------------------------------------------
+
+EVT-PoT (evt_pot.py):
+  Peaks-over-Threshold with Generalized Pareto Distribution (GPD).
+  Threshold = rolling 90-day 98th pctl. Brier score benchmark.
+  Also provides P99 correction for price_forecast.py at high spike_prob.
+
+XGBoost Classifier (classifier.py):
+  3-class: 0=negative, 1=normal, 2=spike. Platt/isotonic calibration.
+  3-way temporal split (train/calibrate/validate). No SMOTE.
+  OOS-only writes to classifier_output (--write-all flag for debug).
+
+Regime Model (regime.jl — Julia):
+  TVTP Markov-switching. P(regime_t+1 | regime_t) = softmax(Z_t * γ)
+  where Z_t = [1, ramp_deficit, supply_cushion].
+  Custom adaptive EM; exponential search + backtracking.
+  Fit on every 2nd observation; forward-filled to full hourly grid.
+  Why Julia: 3–5× faster than NumPy for EM inner loop over 44k+ observations.
+
+GARCH (garch.jl — Julia):
+  EGARCH(1,1) via ARCHModels.jl. LBFGS optimizer (fallback: NelderMead).
+  Outputs cond_vol (conditional std dev, not variance).
+  Why EGARCH: log-variance (always positive); captures leverage effect
+  (negative shocks → larger vol); exponential decay (appropriate for Alberta
+  mean-reverting spikes).
+
+HAR-RV (har_rv.py):
+  RV_{t+1} = c + β_d·RV_d + β_w·RV_w + β_m·RV_m (Corsi 2009).
+  Boudt et al. WSD filter removes intraday seasonal component.
+  Complements GARCH by using non-parametric realized vol across horizons.
+
+Combiner (combiner.py — v4):
+  P_raw = P_classifier × regime_modifier × vol_modifier
+  regime_modifier: 0.95 (Base), 1.02 (Normal), 1.05 (Spike)
+  vol_modifier: 1.05 (both high), 0.95 (both low), 1.0 (disagreement)
+  ±5% caps preserve calibration. Isotonic recalibration on first 80% of data.
+  Graceful degrade: missing regime → mod=1.0; missing garch/har → mod=1.0.
+  FATAL if classifier_output missing.
+
+Price Forecast (price_forecast.py):
+  One XGBRegressor per quantile (P10/P25/P50/P75/P90/P95/P99).
+  objective='reg:quantileerror' (pinball loss).
+  88 features including regime, vol, lagged prices, classifier signal.
+  CUSUM structural break: trains on post-break data only per quantile.
+  Conformal calibration for empirical coverage (~80% target).
+  EVT tail correction: P99 replaced with GPD estimate when spike_prob high.
+
+Causal Discovery (causal/rpcmci.py):
+  Stage 1: PCMCI+ on full variable set (α=0.01).
+  Stage 2: Regime-segmented RPCMCI (per-regime parent sets).
+  Output serialised into config YAML under causal_dag.
+  patch_dag.py force-adds 4 domain-known variables post-PCMCI+:
+    supply_cushion, ramp_deficit, gas_gen, wind_gen
+  Re-run quarterly (or when causal_dag_estimated > 6 months old).
+  WARNING: Next recommended re-run is ~2026-09-04.
+
+Fair Value Engine (fair_value.py):
+  NGX_proxy = P50 × (1 + risk_premia) + adjustments
+  Components: base vol premium (Bessembinder & Lemmon 2002),
+              regime-conditional premium, AECO-HH basis,
+              convexity adjustment (Jensen's inequality),
+              ICE NGX liquidity term.
+  Kelly sizing: half-Kelly with confidence scaling (P90-P10)/P50.
+  Outputs: fair_value_output table (direction, size_mw, spread, stops, targets).
+
+--------------------------------------------------------------------------------
+13. PERFORMANCE SUMMARY (36-FOLD OOS, 2023–2026)
+--------------------------------------------------------------------------------
+
+Strategy       | Total P&L    | Trades | Win Rate | Sharpe | Sortino | Max DD
+---------------|--------------|--------|----------|--------|---------|----------
+quantile_width | $1,675,034   | 989    | 51.2%    | 2.58   | 3.12    | -$185,150
+fair_value     | $1,298,215   | 989    | 51.2%    | 2.65   | 3.08    | -$160,986
+flat_directional| $608,498    | 351    | 51.3%    | 1.58   | 1.89    | -$103,495
+spread         | $119,015     | 628    | 46.2%    | 0.32   | 0.41    | -$184,321
+superpeak      | $92,391      | 385    | 46.5%    | 0.49   | 0.62    | -$120,210
+flat_benchmark | ~-$50k       | 989    | ~48%     | ~0.1   | —       | —
+
+DM test (quantile_width vs flat_benchmark): p < 0.01 (Bonferroni corrected).
+Monte Carlo Sharpe (quantile_width): p ≈ 0.0.
+P50 bias: +$16–23/MWh (persistent overestimation — OPEN ISSUE).
+P10–P90 coverage: 78.9–79.7% (target 80%; slightly under).
+
+--------------------------------------------------------------------------------
+14. KNOWN ISSUES & OPEN TASKS
+--------------------------------------------------------------------------------
+
+BLOCKING FOR LIVE DEPLOYMENT:
+  1. ICE NGX live data feed not integrated — biggest operational gap.
+     Backtest uses synthesised prices. Live needs real broker/exchange API.
+
+OPEN MODEL ISSUES:
+  2. P50 bias +$16–23/MWh (systematic overestimation) — PERSISTENT.
+     Causes: gas crisis training data; risk premium not stripped.
+     Mitigations tried: conformal calibration, EVT correction. None resolved.
+     Planned: rolling 12-month retrain, per-period bias correction.
+  3. P10–P90 coverage slightly below 80% — concentrated in spike periods.
+     Planned: regime-stratified conformal calibration.
+  4. PCMCI+ sometimes prunes causal variables (patch_dag.py is the workaround).
+     Planned: rank-based test statistics less sensitive to fractional differencing.
+
+OPERATIONAL RISKS:
+  5. Julia dependency risk — if Julia unavailable, Sharpe degrades ~2.58 → ~1.8.
+     Planned: Docker/conda-lock for Julia environment.
+  6. Holiday calendar hardcoded through 2026. Update before Jan 2027.
+  7. Causal DAG re-estimation due ~2026-09-04 (6-month cadence).
+  8. REM 2027 market config (aeso_rem.yaml) is unvalidated placeholder.
+  9. Spread/superpeak strategies may be deprecated (Sharpe < 0.5).
+
+RESOLVED (for reference):
+  FIX-4:  Feature leakage audit (available_at > bid_deadline check).
+  FIX-8:  OOS window strictly separated from training data.
+  FIX-9:  Regime label alignment across folds (mean-price ordering).
+  FIX-22: APScheduler replaced schedule library (non-blocking polling).
+  FIX-26: Structural break detection halts live entries on regime shift.
+  FIX-27: Assets table from CSD max_capability (replaces rolling-max proxy).
+  FIX-28: check_data_freshness() blocks live trading if data is stale.
+  Issue #2: Explicit pre-check in walk_forward_retail_v2 for missing ensemble_output.
+
+--------------------------------------------------------------------------------
+15. TECHNOLOGY STACK
+--------------------------------------------------------------------------------
+
+Language        | Purpose
+----------------|--------------------------------------------------------------
+Python 3.11     | All pipeline, most models, backtest, causal discovery
+Julia           | regime.jl (TVTP Markov-switching), garch.jl (EGARCH)
+JavaScript/Node | Express server (local API or MCP bridge)
+
+Key Python libraries:
+  pandas ≥2.0, numpy ≥1.23 <2.0, scikit-learn ≥1.4 <2.0
+  xgboost ≥2.0, statsmodels ≥0.14, scipy ≥1.11
+  tigramite (PCMCI+), properscoring (Brier score)
+  APScheduler (live polling), requests (HTTP client)
+  mlflow (experiment tracking), loguru (logging)
+  streamlit (dashboard — future)
+
+Julia libraries:
+  ARCHModels.jl (EGARCH), custom EM for TVTP Markov-switching
+
+Storage:
+  SQLite with WAL mode (AESO/data/power_trading.db, PJM/data/power_trading.db)
+
+Dev tooling:
+  Grapuco (MCP code intelligence server — run `grapuco watch` before Claude)
+  Claude Code CLI (primary AI assistant interface)
+
+Data sources:
+  AESO APIs (pool price, AIL, SMP, CSD — real-time 10-min + historical)
+  EIA API (daily AECO/Henry Hub natural gas prices)
+  AESO CSD CSVs (hourly generation, 26 files, 2015–2026)
+  ICE NGX (contract prices — currently manual/synthesised; live feed NOT integrated)
+  Weather API (for ST_Forecast)
+
+--------------------------------------------------------------------------------
+16. DAILY WORKFLOW & COMMANDS
+--------------------------------------------------------------------------------
+
+Setup (in cmd, not PowerShell):
+  cd "C:\Users\User\Downloads\Power Project (self)\power_trading"
+  venv\Scripts\activate
+  [second window] grapuco watch
+  claude
+
+Working directory convention:
+  All python commands run from AESO/ or PJM/ subdirectory.
+  e.g.: cd AESO && python run_pipeline.py --config config/aeso_current.yaml
+
+Key run commands:
+
+  Full pipeline (features → models, skip backtest):
+    python run_pipeline.py --config config/aeso_current.yaml
+
+  Full pipeline without Julia:
+    python run_pipeline.py --config config/aeso_current.yaml --skip-julia
+
+  OOS backtest (expanding, recommended):
+    python backtest/walk_forward_oos.py --config config/aeso_current.yaml --run --folds 36 --parallel
+
+  OOS backtest (rolling 12-month):
+    python backtest/walk_forward_oos_roll.py --config config/aeso_current.yaml --run --folds 36 --parallel
+
+  Live signal (Kelly-sized):
+    python models/decision.py --config config/aeso_current.yaml --run
+
+  Live signal (fair value S7/S8):
+    python models/fair_value.py --config config/aeso_current.yaml --run
+
+  Causal DAG re-estimation (quarterly):
+    python models/causal/rpcmci.py --config config/aeso_current.yaml --run --summarise
+
+  ST Forecast pipeline:
+    python ST_Forecast/run_st_pipeline.py  [with appropriate flags]
+
+  QA checks:
+    python check/check_db.py
+    python check/check_eia.py
+    python check/check_regime.py
+    python check/diagnose_oos.py
+
+--------------------------------------------------------------------------------
+17. CROSS-FILE IMPORT MAP (notable dependencies)
+--------------------------------------------------------------------------------
+
+PJM/backtest/walk_forward_oos.py
+  └── imports AESO/backtest/oos_analysis.py
+
+PJM/backtest/walk_forward_oos_roll.py
+  └── imports AESO/backtest/oos_analysis.py
+
+PJM/backtest/walk_forward_pjm.py
+  └── imports AESO/pipeline/build_contract_prices.py
+
+AESO/backtest/walk_forward_oos.py
+  └── imports AESO/backtest/oos_analysis.py
+
+AESO/backtest/walk_forward_oos_roll.py
+  └── imports AESO/backtest/oos_analysis.py
+
+AESO/backtest/walk_forward_retail_v2.py
+  └── imports AESO/pipeline/build_contract_prices.py
+
+AESO/check/check_signals_v2.py
+  └── imports AESO/backtest/walk_forward_retail_v2.py
+
+AESO/check/test_with_history.py
+  └── imports AESO/backtest/walk_forward_retail_v2.py
+
+AESO/check/test_fold31_both.py
+  └── imports AESO/backtest/walk_forward_oos.py
+  └── imports AESO/backtest/walk_forward_oos_roll.py
+  └── imports AESO/backtest/oos_analysis.py
+
+AESO/ST_Forecast/run_st_pipeline.py
+  └── imports AESO/ST_Forecast/models/forecast_st.py
+  └── imports AESO/ST_Forecast/pipeline/ingest_weather.py
+  └── imports AESO/ST_Forecast/pipeline/build_features_rt.py
+
+AESO/ST_Forecast/pipeline/ingest_weather.py
+  └── imports AESO/ST_Forecast/pipeline/backfill_weather.py
+
+AESO/ST_Forecast/analysis/phase1, phase6, phase7
+  └── import AESO/ST_Forecast/pipeline/build_features_rt.py
+
+AESO/ST_Forecast/analysis/tune_halflife, tune_min_train, tune_naive_blend, tune_xgb_params
+  └── import AESO/ST_Forecast/models/forecast_st.py
+
+--------------------------------------------------------------------------------
+18. ST_FORECAST SUB-SYSTEM (SHORT-TERM PRICE FORECAST)
+--------------------------------------------------------------------------------
+
+A self-contained sub-system for real-time AESO price forecasting.
+Lives entirely within AESO/ST_Forecast/.
+Does NOT feed directly into the main backtest pipeline (separate concern).
+
+9-Phase Analysis Framework:
+  Phase 0: Data characterization (stationarity, ACF/PACF, distribution, spikes)
+  Phase 1: Walk-forward validation
+  Phase 2: Point accuracy (MAE, DM/HLN tests, Model Confidence Set)
+  Phase 3: Quantile calibration (Kupiec, Christoffersen, CRPS, pinball, Winkler)
+  Phase 4: Residual diagnostics (ARCH-LM, Ljung-Box, White's test, regime KS)
+  Phase 5: Conditional error analysis (by hour, season, regime, supply cushion)
+  Phase 6: Feature attribution (SHAP beeswarm, permutation importance, Granger)
+  Phase 7: Robustness (feature ablation, subperiod stability, horizon degradation)
+  Phase 8: Forecast conditions (when/where forecast is reliable; confidence flags)
+
+Tuning scripts:
+  tune_halflife.py     ← Exponential sample weight decay rate
+  tune_min_train.py    ← Minimum training set size
+  tune_naive_blend.py  ← Blend weight between model and naive forecast
+  tune_xgb_params.py   ← XGBoost hyperparameter grid search
+
+Reports saved to: AESO/ST_Forecast/reports/ (phase0–8 CSVs, PNGs, TXTs)
+Saved models:     AESO/ST_Forecast/models/saved/st_forecast_models.pkl
+
+--------------------------------------------------------------------------------
+END OF PROJECT MAPPING
+Last updated: 2026-04-05
+To update: edit this file directly when architecture changes.
+For deep technical detail: read AESO/Report.md
+For run order: read AESO/PIPELINE_RUN_ORDER.txt
+================================================================================

@@ -1,0 +1,17 @@
+{
+  "name": "power_trading",
+  "version": "1.0.0",
+  "description": "Local file relationship mapper for power trading project",
+  "main": "extension/index.js",
+  "scripts": {
+    "start": "node extension/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "chokidar": "^5.0.0",
+    "express": "^5.2.1"
+  }
+}

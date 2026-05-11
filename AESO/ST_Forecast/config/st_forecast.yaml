@@ -1,0 +1,190 @@
+market_name: AESO
+db_path: ../data/sqlite/cache.db
+model_dir: models/saved
+
+training:
+  start_date: "2021-01-01"   # post-COVID structural break (matches day-ahead model)
+  min_train_rows: 2000
+  # Expanding window with exponential decay — keeps all history (rare spikes, regime knowledge)
+  # but down-weights old data so recent market structure dominates the fit.
+  # halflife_years=1.5 → data from 1.5yr ago has 50% weight of today's data.
+  # Set to null to use uniform weights (pure expanding window).
+  time_decay_halflife_years: 1.5
+
+features:
+  # Lagged pool price — most predictive short-term signal
+  lagged_price:
+    - pool_price_lag1          # price 1h ago
+    - pool_price_lag2          # price 2h ago
+    - pool_price_lag3          # price 3h ago
+    - pool_price_lag6          # intraday cycle signal
+    - pool_price_lag12         # half-day pattern
+    - pool_price_lag24         # same hour yesterday
+    - pool_price_lag168        # same hour last week (captures Mon/Tue/.../Sun pattern)
+
+  # Real-time grid state (from CSD)
+  grid:
+    - ail                      # Alberta Internal Load (demand)
+    - gas_gen
+    - wind_gen
+    - solar_gen
+    - hydro_gen
+    - total_gen
+    - total_max_cap
+    - supply_cushion           # available capacity - load
+    - net_load                 # AIL - wind - solar: residual demand for dispatchable gen
+    - wind_penetration
+    - gas_share
+    - ramp_deficit
+    - load_ramp
+
+  # Volatility / price signal
+  price_signal:
+    - price_vol_24h
+    - price_vol_6h             # short-window vol — captures ARCH clustering
+    - forecast_pool_price      # AESO's own published forecast
+    - wind_ramp_forecast       # forward-looking wind ramp signal
+    - smp_last_lag1            # last 10-min SMP of prior hour (more current than pool avg)
+    - smp_intra_vol            # within-hour SMP std dev (dispatch-interval price spread)
+
+  # Temporal encodings
+  temporal:
+    - hour_sin
+    - hour_cos
+    - month_sin                # smooth annual seasonality (sin component)
+    - month_cos                # smooth annual seasonality (cos component)
+    - is_heating_season        # hard gate: 1 if Oct–May, 0 otherwise (late-season Alberta snow)
+    - dow_sin                  # day-of-week sin (Mon=0 … Sun=6) — weekly demand cycle
+    - dow_cos                  # day-of-week cos
+    - is_weekend               # 1 if Sat/Sun: AB weekend demand ~1000 MW below weekday peak
+    - hours_since_gfs          # proxy for GFS staleness: hour%6 (0=fresh, 5=most stale)
+                               # DIAGNOSTIC: confounded with hour-of-day; use with care
+
+  # Weather — GFS Seamless (Open-Meteo), ranked by XGBoost importance
+  # Source (training)  : historical-forecast-api.open-meteo.com  (GFS hindcast, 2018+)
+  # Source (live)      : api.open-meteo.com                      (GFS seamless, real-time)
+  # Look-ahead safety  : GFS publishes 4x/day; worst-case data age at any Alberta
+  #                      hour is ~9h. Weather at T was known before T started. Safe
+  #                      for predicting T+1 / T+2. NOT ERA5 reanalysis.
+  # Populate           : python pipeline/backfill_weather.py   (one-time)
+  #                      python pipeline/ingest_weather.py     (each hour, live)
+  weather:
+    - temperature_2m          # rank 1  XGB=0.113  Alberta load driver
+    - dew_point_2m            # rank 2  XGB=0.085  humidity-adjusted temp
+    - wind_speed_80m          # rank 3  XGB=0.060  hub-height wind (not in ERA5)
+    - apparent_temperature    # rank 4  XGB=0.056  feels-like temp
+    - vapour_pressure_deficit # rank 5  XGB=0.047  atmospheric dryness / heat stress
+    - wind_direction_120m     # rank 6  XGB=0.045  wind direction at turbine height
+    - wind_gusts_10m          # rank 7  XGB=0.038  curtailment risk signal
+    - diffuse_radiation       # rank 9  XGB=0.035  solar proxy (cloud-scattered)
+    - surface_pressure        # rank 10 XGB=0.033  weather system / cold-air mass
+    - shortwave_radiation     # rank 11 XGB=0.031  total solar irradiance
+    - freezing_level_height   # rank 12 XGB=0.030  cold air mass depth
+    - wind_speed_100m         # rank 15 XGB=0.026  hub-height wind (modern turbines)
+    - snow_depth              # rank 21 XGB=0.022  snow cover -> cold -> high demand
+
+  # Derived weather features — single-variable transforms + revision signals.
+  # No compound interactions are pre-assumed here.
+  # Run: python analysis/weather_significance.py --interactions
+  # to discover which pairwise products are statistically significant by season.
+  # Validated pairs are then added here and computed in build_features_rt.py.
+  weather_derived:
+    - cold_below_freezing      # max(0, -temp_2m) — freeze threshold transform; zero in summer
+    - temp_revision            # Δtemp from prior GFS run (diff1) — intra-hour forecast surprise
+    - snow_revision            # Δsnow_depth from prior GFS run (diff1) — intra-hour surprise
+    - snow_depth_heating       # snow_depth × is_heating_season — winter-scoped single variable
+    # GFS publication-cycle revision features (diff of 6 hours = one GFS pub cycle)
+    # Each var = change in GFS forecast since the previous 6h publication.
+    # Approximates the weather SURPRISE not yet priced into market bids.
+    # CAVEAT: hourly GFS Seamless is an interpolation; diff6 is a proxy for
+    # true between-run revision, not the exact archived GFS delta.
+    - temperature_2m_rev6
+    - apparent_temperature_rev6
+    - dew_point_2m_rev6
+    - wind_speed_80m_rev6
+    - wind_speed_100m_rev6
+    - wind_gusts_10m_rev6
+    - shortwave_radiation_rev6
+    - direct_radiation_rev6
+    - diffuse_radiation_rev6
+    - direct_normal_irradiance_rev6
+    - cloud_cover_rev6
+    - surface_pressure_rev6
+
+  # Optional — present in DB but may be NaN; median-imputed when missing.
+  # Includes ALL weather vars (requires backfill_weather.py) plus grid supplements.
+  # outage_count_mw:      AIES Gen Capacity API — has history, but ~30-day lag
+  # cutplane_flow_mw:     Manual Excel download only — API is current snapshot only
+  # morning_supply_cushion: derived from CSD — current snapshot only
+  # load_outage_mw:       Load Outage Forecast API — history from 2013-09-22 (confirmed)
+  #                       Run pipeline/ingest_load_outage.py to backfill first
+  optional:
+    - outage_count_mw
+    - cutplane_flow_mw
+    - morning_supply_cushion
+    - load_outage_mw
+    - net_load
+    - pool_price_lag168
+    - dow_sin
+    - dow_cos
+    - is_weekend
+    - smp_last_lag1
+    - smp_intra_vol
+    # Weather — all in weather group above; listed here so they get median-imputed
+    # if weather_gfs table is not populated (graceful degradation)
+    - temperature_2m
+    - dew_point_2m
+    - wind_speed_80m
+    - apparent_temperature
+    - vapour_pressure_deficit
+    - wind_direction_120m
+    - wind_gusts_10m
+    - diffuse_radiation
+    - surface_pressure
+    - shortwave_radiation
+    - freezing_level_height
+    - wind_speed_100m
+    - snow_depth
+    # Derived weather features — median-impute if weather_gfs absent
+    - cold_below_freezing
+    - temp_revision
+    - snow_revision
+    - snow_depth_heating
+    - hours_since_gfs
+    # GFS publication-cycle revision features
+    - temperature_2m_rev6
+    - apparent_temperature_rev6
+    - dew_point_2m_rev6
+    - wind_speed_80m_rev6
+    - wind_speed_100m_rev6
+    - wind_gusts_10m_rev6
+    - shortwave_radiation_rev6
+    - direct_radiation_rev6
+    - diffuse_radiation_rev6
+    - direct_normal_irradiance_rev6
+    - cloud_cover_rev6
+    - surface_pressure_rev6
+
+  # Excluded — confirmed unusable for live forecasting
+  # Unit Commitment v2:    history only from 2024-07-01 (insufficient training window),
+  #                        no MW quantity (timing-only directives per asset)
+  # OR Offer Control v1:   60-day publication lag — data not available at prediction time
+  pending: []
+
+quantiles: [0.1, 0.5, 0.9]    # P10 / P50 / P90
+horizons: [1, 2]               # hours ahead
+
+# Post-processing
+# Phase2 MCS: XGBoost rMAE=1.14 at 1h (can't beat naive). Blend 30% naive at 1h.
+naive_blend_weight_1h: 0.30
+
+xgb_params:
+  n_estimators: 2000                 # upper ceiling only — early stopping finds true optimum
+  early_stopping_min_delta: 0.01     # stop when val loss improvement < $0.01/MWh (1 cent)
+  early_stopping_patience: 10        # require 10 consecutive sub-delta rounds before stopping
+  max_depth: 5                       # ARBITRARY — needs tuning
+  learning_rate: 0.05                # ARBITRARY — needs tuning
+  subsample: 0.8                     # ARBITRARY — needs tuning
+  colsample_bytree: 0.8              # ARBITRARY — needs tuning
+  min_child_weight: 10               # ARBITRARY — needs tuning
+  random_state: 42

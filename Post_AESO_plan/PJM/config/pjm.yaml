@@ -1,0 +1,87 @@
+# =============================================================================
+# PJM Market Configuration
+# LMP-based, 5-min RT SCED, DA and RT markets, BRA capacity
+# =============================================================================
+
+market_name: "PJM"
+
+# --- Market Structure ---
+dispatch_interval_min: 5
+price_cap_usd: 2000.0                # PJM offer cap
+price_floor_usd: -500.0              # PJM can go deeply negative
+da_market: true                       # Day-Ahead LMP market
+rt_market: true                       # Real-Time 5-min LMP
+capacity_market: true                 # BRA — record $269.92/MW-day cleared July 2024
+lmp_decompose: true                   # split into Energy + Congestion + Loss
+
+# --- Spike Classification ---
+spike_pct_threshold: 98
+negative_pct_threshold: 2
+spike_rolling_window_days: 90
+
+# --- Training Windows ---
+primary_train_start: "2022-01-01"     # extended from 2024 to include Elliott Dec 2022
+extended_train_start: "2022-01-01"    # bulk CSV from dataminer2.pjm.com for 2022-2023
+structural_breaks:
+  - "2022-12-23"                      # Winter Storm Elliott
+  - "2024-07-01"                      # new BRA accreditation rules
+
+# --- Bid Timing ---
+bid_deadline_min_before_dispatch: 10  # PJM real-time
+publication_lag_min: 5
+
+# --- Interties ---
+interties: []                         # PJM internal congestion, not intertie-driven
+
+# --- EMO Staleness (DA-6: regime-conditional) ---
+emo_staleness_base_min: 30
+emo_staleness_prespike_min: 15
+emo_staleness_spike_min: 5
+
+# --- API Endpoints ---
+endpoints:
+  rt_lmp: "/rt_hrl_lmps"
+  da_lmp: "/da_hrl_lmps"
+  inst_load: "/inst_load"
+  load_forecast: "/load_frcstd_7day"
+  gen_by_fuel: "/gen_by_fuel"
+  da_transcon: "/da_transcon"
+  capacity_results: "/capacity_results_area"
+
+# --- PJM-specific: DA/RT spread as Tier 1 leading signal ---
+da_rt_spread_enabled: true
+
+# --- Ensemble Combiner ---
+combiner_warmup_intervals: 288        # = 1 dispatch day at 5-min intervals
+score_normalization_method: "skill_score"
+weight_min: 0.05
+weight_max: 0.60
+crps_floor: 1.0e-6
+
+# --- Decision Engine ---
+kelly_fraction: 0.5
+max_position_fraction: 0.20
+n_regimes: 3
+
+# --- Transaction Costs ---
+normal_tc_mwh: 5.0                    # PJM generally tighter spreads
+spike_tc_mwh: 20.0
+
+# --- Paper Trading ---
+max_staleness_intervals: 2
+
+# --- Backtest ---
+sharpe_annualisation_factor: 105120   # 365.25 * 24 * 12 (5-min intervals/year)
+refit_frequency_months: 1
+min_walkforward_folds: 12
+training_window_months: 12
+
+# --- Gas Price ---
+gas_source: "eia_henry_hub"
+gas_granularity: "daily"
+
+# --- Causal Discovery ---
+rpcmci_alpha: 0.01
+rpcmci_tau_max: 24
+pcmci_prescreen_alpha: 0.01
+min_spike_samples_rpcmci: 5000

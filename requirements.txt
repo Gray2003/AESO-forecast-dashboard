@@ -1,0 +1,25 @@
+# Power Trading — Shared Python Environment (AESO, PJM, NYISO, ERCOT)
+# Python 3.11.x required — do NOT use 3.12+; tigramite 5.2 has compatibility constraints
+
+requests>=2.31
+pandas>=2.0
+numpy>=1.23,<2.0
+scipy>=1.11
+statsmodels>=0.14
+xgboost>=2.0
+scikit-learn>=1.4,<2.0
+imbalanced-learn>=0.12
+shap>=0.51
+tigramite>=5.2
+properscoring>=0.1
+pyyaml>=6.0
+apscheduler>=3.10,<4.0
+tenacity>=8.2
+mlflow>=2.10
+loguru>=0.7
+tqdm>=4.66
+python-dotenv>=1.0
+flask>=2.3
+streamlit>=1.30
+plotly>=5.18
+seaborn>=0.13

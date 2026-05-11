@@ -1,0 +1,483 @@
+================================================================================
+  ERCOT MARKET RULE BOOK
+  Electric Reliability Council of Texas — Wholesale Power Market
+  Jurisdiction: Texas (intrastate — NOT FERC-regulated)
+  Regulator: PUCT (Public Utility Commission of Texas)
+  Last Reviewed: 2026-04
+================================================================================
+
+--------------------------------------------------------------------------------
+SECTION 0: ABBREVIATIONS & DEFINITIONS
+--------------------------------------------------------------------------------
+
+ERCOT   Electric Reliability Council of Texas — ISO and market operator
+PUCT    Public Utility Commission of Texas — state economic regulator
+PUC     Public Utility Commission (same as PUCT; both used)
+FERC    Federal Energy Regulatory Commission — NOT applicable to ERCOT
+         (ERCOT operates entirely within Texas; intrastate exemption applies)
+IMM     Independent Market Monitor — Potomac Economics (ERCOT's market monitor)
+DA      Day-Ahead Market — financially binding forward market (closes 10 AM CT)
+RT      Real-Time Market — 5-minute SCED dispatch market
+SCED    Security-Constrained Economic Dispatch — RT dispatch algorithm (5-min)
+SCUC    Security-Constrained Unit Commitment — DA unit commitment algorithm
+DAM     Day-Ahead Market (ERCOT's official term for DA)
+RTM     Real-Time Market (ERCOT's official term for RT)
+SPP     Settlement Point Price — nodal/hub/load-zone clearing price (RT, 15-min)
+SPPA    Settlement Point Price Adjusted (for some products)
+HB      Hub Price — aggregated price at one of 4 major trading hubs
+LZ      Load Zone — aggregated price for 4 load zones
+ORDC    Operating Reserve Demand Curve — scarcity pricing adder (key ERCOT feature)
+RTORPA  Real-Time On-Peak Reserve Price Adder (ORDC component)
+HCAP    High Systemwide Offer Cap — $5,000/MWh (effective price cap)
+LCAP    Low Systemwide Offer Cap — offer floor (currently $0/MWh)
+         Negative prices can occur at resource nodes during oversupply
+LCLD    Low Systemwide Offer Cap Locational Deviation (node-level negative prices)
+QSE     Qualified Scheduling Entity — must represent all resources and loads in ERCOT
+         CRITICAL: unlike PJM, in ERCOT all market participants must have a QSE
+RE      Resource Entity — owns/operates generation or storage registered with ERCOT
+LSE     Load Serving Entity — serves retail electric customers
+REP     Retail Electric Provider — licensed entity selling retail electricity
+CRR     Congestion Revenue Right — financial hedge against congestion (like PJM FTR)
+CRRAHO  CRR Account Holder — entity holding CRRs for hedging or speculation
+TDSP    Transmission and Distribution Service Provider — owns wires (e.g., Oncor)
+RMR     Reliability Must-Run — unit committed for reliability despite economics
+CLR     Controllable Load Resource — demand response resource
+ESR     Energy Storage Resource — battery or pumped hydro registered with ERCOT
+PVGR    Photovoltaic Generation Resource — solar generation
+WGR     Wind-Powered Generation Resource — wind generation
+REGUP   Regulation Up — ancillary service (raise frequency)
+REGDN   Regulation Down — ancillary service (lower frequency)
+RRS     Responsive Reserve Service — primary frequency response (10-min)
+ECRS    ERCOT Contingency Reserve Service — fast-response reserve (introduced 2023)
+NSRS    Non-Spinning Reserve Service — offline reserve (30-min response)
+OFFNS   Off-line Non-Spinning Reserve (older term, similar to NSRS)
+EEA     Energy Emergency Alert — declared by ERCOT when reserves critically low
+         EEA-1: Watch; EEA-2: Warning; EEA-3: Emergency (load shed)
+CREZ    Competitive Renewable Energy Zone — transmission built for West Texas wind
+NOIE    Non-Opt-In Entity — municipals and co-ops that chose not to join deregulated
+         market (serve their own customers at cost; about 25% of TX load)
+ERCOT Nodal Protocols — the binding market rules document (equivalent to PJM OA)
+PCM     Performance Credit Mechanism — proposed capacity market (under discussion)
+WSU     Winter Storm Uri — February 2021 catastrophic grid failure
+         (the defining structural break event for ERCOT modeling)
+TCP     Transmission Congestion Point — location where congestion can occur
+CP      Coincident Peak — hour when ERCOT reaches its system peak (used for
+         load zone calculations and some settlement)
+4CP     Four Coincident Peaks — the 4 highest 15-min demand intervals each summer;
+         used to calculate transmission charges allocated to load
+HE      Hour Ending — hour labeling convention (HE01 = 12AM–1AM CT)
+CT      Central Time — ERCOT's primary time zone (observes CST/CDT)
+Oncor   Largest TDSP in ERCOT (Dallas–Fort Worth area)
+CenterPoint  TDSP in Houston area
+AEP Texas   TDSP in West Texas and Corpus Christi area
+TXU Energy  Major REP (subsidiary of Vistra Energy)
+
+--------------------------------------------------------------------------------
+SECTION 1: MARKET OVERVIEW
+--------------------------------------------------------------------------------
+
+Structure:
+  - Energy-only market (no mandatory capacity market as of 2026; PCM under debate)
+  - Nodal LMP-like pricing at resource nodes, aggregated to Hubs and Load Zones
+  - ORDC (Operating Reserve Demand Curve) adds scarcity price adder when
+    reserves fall below threshold — this is ERCOT's substitute for capacity market
+  - Two markets: DAM (Day-Ahead) + RTM (Real-Time, 5-min SCED)
+  - NOT FERC-regulated (unique in the US) — regulated by PUCT and Texas Legislature
+  - Deregulated retail market in most of Texas (~85% of load in competitive areas)
+    NOIEs (~15%) remain vertically integrated
+
+ERCOT vs. AESO (key similarities — why ERCOT is the closest analog to AESO):
+  - Both energy-only (no mandatory capacity market)
+  - Both have hard price caps (AESO: $999.99; ERCOT: $5,000/MWh)
+  - Both single ISOs with real-time dispatch as primary mechanism
+  - Both have strong renewable penetration (ERCOT: ~40%+ wind; AESO: growing)
+  - Both have price spikes driven by weather extremes and gas supply failures
+
+Key Differences from AESO:
+  - ERCOT has nodal pricing (1,000+ nodes) vs. AESO's single province-wide price
+  - ERCOT has a formal DA market; AESO does not
+  - ERCOT price cap is $5,000/MWh vs. AESO's $999.99/MWh (5x higher spike risk)
+  - ERCOT negative prices are common (wind oversupply) vs. AESO (rare)
+  - ERCOT Winter Storm Uri (Feb 2021) = major structural break, much more severe
+    than any single AESO event
+  - ERCOT QSE requirement adds a mandatory intermediary (no direct market access)
+
+Geographic Scope:
+  - ~90% of Texas electric load
+  - ~85,000 MW peak capacity
+  - ~4 load zones: North, Houston, South, West
+  - ~4 primary hubs: HB_NORTH, HB_HOUSTON, HB_SOUTH, HB_WEST
+
+Price Formation (Real-Time):
+  - Settlement Point Price (SPP) published every 15 minutes (aggregated from SCED)
+  - SPP at hubs = load-weighted average of node prices in hub area
+  - ORDC adder: when RT reserves < 2,000 MW (high reserve price adder kicks in)
+    At 0 reserves → ORDC adds up to $5,000/MWh (effective cap)
+  - Price cap: $5,000/MWh (HCAP) including ORDC adder
+  - Negative prices: occur at wind-heavy nodes (West Texas) during oversupply
+    typically at night when wind peaks and load is low
+
+Forecast Horizons Relevant to ERCOT:
+  - 5-min:   SCED interval price — highly volatile; relevant for RT dispatch
+  - 15-min:  SPP interval — primary RT settlement unit; key forecast target
+  - Hourly:  DAM clearing price shape — informs DA bidding strategy
+  - 2-3 hr:  DAM submission window (closes 10 AM CT); generator commitment decision
+  - Daily:   DA SPP forecast — maps to DA vs. RT spread strategy
+             (similar logic to PJM INC/DEC but implemented differently)
+
+Primary Trading Strategies:
+  - DA vs. RT spread: buy DA, sell RT (or reverse) based on forecast
+    ERCOT does not have explicit INC/DEC virtual bids like PJM
+    Equivalent: bilateral financial contracts or CRR trading
+  - Hub-to-Hub spread: North vs. West hub (congestion driven by wind output)
+  - ORDC spike trading: position before reserve scarcity events
+  - 4CP management: loads avoid the 4 coincident peaks to reduce transmission costs
+
+--------------------------------------------------------------------------------
+SECTION 2: STAKEHOLDERS & ROLES
+--------------------------------------------------------------------------------
+
+ERCOT (Market & System Operator):
+  - Operates DAM and RTM; dispatches generation via SCED every 5 minutes
+  - Administers CRR auctions
+  - Administers market participant registration
+  - Publishes real-time and historical data (ERCOT public website + Weatherford API)
+  - Submits annual reports to PUCT; implements PUCT directives
+
+PUCT (State Regulator):
+  - Sets market rules and retail/wholesale market policy
+  - Approves ERCOT Nodal Protocols
+  - Investigates market conduct
+  - Post-Uri: significantly increased oversight and rulemaking authority
+  - Does NOT operate the market
+
+IMM — Potomac Economics (Independent Market Monitor):
+  - Contracted by ERCOT to monitor market conduct and efficiency
+  - Publishes annual "State of the Market" report (key modeling reference)
+  - Reports findings to PUCT and ERCOT board
+  - Monitors for economic withholding, physical withholding, and manipulation
+
+QSE (Qualified Scheduling Entity) — MANDATORY INTERMEDIARY:
+  - CRITICAL DIFFERENCE FROM PJM/AESO: No entity may directly submit schedules
+    to ERCOT without a QSE representing them
+  - All generators (REs), loads, and traders must have a QSE
+  - QSE responsibilities: submit offers/bids, manage portfolio balancing,
+    handle settlement, maintain credit with ERCOT
+  - A single QSE may represent multiple REs or loads
+  - Trading firms without physical assets typically ARE their own QSE
+    (register as QSE + Counter-Party)
+
+Resource Entities (REs):
+  - Own/operate generation or storage registered with ERCOT
+  - Must be represented by a QSE (cannot self-schedule without one)
+  - Categories: thermal, wind (WGR), solar (PVGR), hydro, storage (ESR), nuclear
+
+Load Serving Entities (LSEs) & REPs:
+  - LSEs purchase wholesale power to serve retail customers
+  - REPs sell retail electricity in competitive areas
+  - Must have a QSE for wholesale market participation
+  - Subject to PUCT retail market rules (separate from wholesale)
+
+TDSPs (Transmission & Distribution Providers):
+  - Oncor (North/Dallas), CenterPoint (Houston), AEP Texas (West/South), Sharyland
+  - Regulated utilities; own wires, not competitive market participants
+  - Paid regulated cost-of-service returns
+  - Responsible for meter reading (AMI infrastructure)
+
+NOIEs (Non-Opt-In Entities):
+  - Municipal utilities and electric cooperatives that opted out of deregulation
+  - Examples: Austin Energy, San Antonio CPS Energy, Brazos Electric Co-op
+  - Serve their territories at cost; not in competitive market
+  - Still connected to ERCOT grid; must coordinate with ERCOT for reliability
+
+--------------------------------------------------------------------------------
+SECTION 3: DAY-AHEAD MARKET — OFFER & BID SUBMISSION
+--------------------------------------------------------------------------------
+
+Timeline (all times Central Time):
+  T-1 Day:
+    Prior day PM  — DAM opens for offer/bid submission
+    10:00 AM CT   — DAM offer/bid HARD DEADLINE
+                    All energy offers, AS offers, CRR bids must be submitted
+    ~11:00 AM–2:00 PM — ERCOT runs SCUC + DAM clearing algorithm
+    ~2:00 PM CT   — DAM results published (DA clearing prices, unit commitments)
+  T Day:
+    5-min intervals via SCED — RT dispatch begins at start of operating day
+
+DAM Offer Structure (Generators via QSE):
+  - Energy offer: price/quantity pairs (MW tranches at $/MWh)
+  - Three-part offer: Energy + AS + CRR (submitted together or separately)
+  - Offers must be within HCAP ($5,000/MWh) and not below $0 (energy portion)
+    Exception: some resource types may submit negative energy offers
+  - Startup cost, minimum energy cost, incremental energy cost curve
+  - Min/max generation levels, ramp rates required
+
+Ancillary Services (AS) Offers (via QSE):
+  - AS offers submitted simultaneously with energy offers
+  - ERCOT procures daily AS quantities via co-optimization with energy
+  - AS types and deadlines: same 10 AM CT DAM deadline
+  - REGUP/REGDN, RRS, ECRS (new since 2023), NSRS
+
+Load Bids (via QSE):
+  - Load entities may submit price-responsive load bids in DAM
+  - Curtailment Service Providers (CSPs) submit demand response bids
+  - Default: load takes RT price (most retail load is price-insensitive)
+
+--------------------------------------------------------------------------------
+SECTION 4: REAL-TIME MARKET — DISPATCH & SCED
+--------------------------------------------------------------------------------
+
+Dispatch Interval: SCED runs every 5 minutes; SPPs published every 15 minutes
+
+RT Offer Updates (via QSE):
+  - Generators may update RT energy offers up to the operating hour (rolling)
+  - ERCOT SCED uses the most recent offer submitted before dispatch
+  - Offers can technically be updated up to a few minutes before interval
+    (system latency applies; practically update well before)
+
+ORDC (Operating Reserve Demand Curve):
+  - ERCOT's key scarcity pricing mechanism (no capacity market substitute)
+  - When RT available reserves fall below 2,000 MW, ORDC adds a price adder
+  - Adder increases steeply as reserves decline:
+    ~2,000 MW reserves → small adder
+    ~1,000 MW reserves → significant adder (~$500–$1,000/MWh)
+    ~0 MW reserves     → adder approaches $5,000/MWh (effective price cap)
+  - ORDC adder published with each RT SPP
+  - Model implication: ORDC creates non-linear price response to reserve level;
+    supply cushion (reserves vs. demand) is the PRIMARY spike signal in ERCOT
+
+Ancillary Services (Real-Time):
+  - REGUP / REGDN: regulation (automatic generation control), fast response
+  - RRS: Responsive Reserve Service — must respond within 10 minutes
+  - ECRS: ERCOT Contingency Reserve Service — 10-min response, introduced 2023
+    (created after Winter Storm Uri gap analysis)
+  - NSRS: Non-Spinning Reserve — offline units, 30-min response
+  - AS clearing prices published separately; can be highly valuable during stress
+
+--------------------------------------------------------------------------------
+SECTION 5: CONGESTION REVENUE RIGHTS (CRRs)
+--------------------------------------------------------------------------------
+
+Purpose: Financial hedge against congestion between two settlement points
+
+CRR Types:
+  - Obligation: holder RECEIVES congestion payment if actual congestion exceeds
+    auction price; PAYS if congestion goes the other way (two-sided)
+  - Option: holder receives congestion payment only if positive; no liability
+    (one-sided; more expensive to acquire)
+
+CRR Auction Schedule:
+  - Annual CRR auction: held ~October for following calendar year
+  - Monthly CRR auctions: for near-term hedging
+  - Bilateral CRR trading between account holders also permitted
+
+CRRAHO (CRR Account Holder) Registration:
+  - Must register separately with ERCOT to hold/trade CRRs
+  - Requires credit support (ERCOT sets credit based on CRR portfolio exposure)
+  - Physical market participants (QSEs, LSEs) automatically eligible
+  - Financial participants (traders) can register as CRRAHOs
+
+Key CRR Paths for Trading:
+  - HB_WEST to HB_NORTH: captures wind congestion (West Texas wind → Dallas load)
+  - HB_SOUTH to HB_HOUSTON: Gulf Coast generation flows
+  - Any hub-to-hub path reflects transmission constraint patterns
+
+--------------------------------------------------------------------------------
+SECTION 6: CREDIT & FINANCIAL REQUIREMENTS
+--------------------------------------------------------------------------------
+
+Credit Requirement (via QSE):
+  - QSEs must post credit with ERCOT covering their portfolio exposure
+  - Credit forms: Letter of Credit (LOC), cash, approved bonds
+  - ERCOT calculates credit requirement daily based on:
+    Estimated net settlement exposure (DAM + RTM positions)
+    + CRR obligations (if applicable)
+  - Breach triggers immediate margin call; trading suspended if not cured
+
+Credit for Financial Traders (no physical assets):
+  - Register as QSE (or contract with existing QSE)
+  - Credit requirement based on DA financial exposure
+  - CRR credit separate from QSE energy credit
+
+4CP Exposure (Loads):
+  - Loads pay transmission charges based on 4CP (Four Coincident Peaks)
+  - The 4 highest 15-min demand periods each summer (June–September)
+  - Exposure measured at time of system peak → load has strong incentive
+    to curtail during potential CP events (creates predictable demand response)
+  - Model implication: load behavior near potential CP events is non-random;
+    creates identifiable pattern that can be forecast
+
+--------------------------------------------------------------------------------
+SECTION 7: SETTLEMENT & PAYMENT
+--------------------------------------------------------------------------------
+
+DA Settlement:
+  - DAM positions settle at DA clearing prices
+  - If a generator clears DA and delivers RT: DA revenue + RT deviation settlement
+  - If generator clears DA but fails to deliver RT: RT price exposure on deviation
+
+RT Settlement:
+  - All physical generation/load: settle at RT SPP (15-min interval price)
+  - Settlement = (metered MWh) × (SPP for that interval)
+  - AS settlement: separate clearing price × awarded MW
+
+ORDC Settlement:
+  - ORDC adder paid to all units providing responsive capacity when ORDC > 0
+  - Significant revenue source for gas peakers and demand response
+
+4CP Transmission Charges:
+  - Allocated to loads annually based on their MW demand during system's 4 peak hours
+  - Can be $50,000–$150,000/MW-year in high-congestion years
+  - Very significant cost for large industrial loads → drives 4CP avoidance behavior
+
+Settlement Timeline:
+  - Preliminary invoice: T+3 business days
+  - Final invoice: T+57 business days
+  - Dispute window: 60 days from preliminary invoice
+
+--------------------------------------------------------------------------------
+SECTION 8: COMPLIANCE & MARKET RULES
+--------------------------------------------------------------------------------
+
+Governing Document — ERCOT Nodal Protocols:
+  - The binding market rules for all participants (equivalent to PJM Tariff + OA)
+  - Updated regularly; all participants responsible for staying current
+  - Available at ercot.com/mktrules/nprotocols
+
+Key PUCT Substantive Rules:
+  - Subchapter R: Customer Protection Rules
+  - Subchapter S: Retail Market Rules
+  - Subchapter U: Transmission and Distribution (TDSP rules)
+  - Wholesale market rules primarily in ERCOT Nodal Protocols
+
+Anti-Market Manipulation (Texas Law):
+  - PUCT has authority under Texas Utilities Code to prohibit manipulation
+  - IMM (Potomac Economics) monitors and reports to PUCT
+  - Penalties: fines, suspension of market access, referral to Texas AG
+  - FERC does NOT have manipulation jurisdiction over ERCOT (intrastate exemption)
+
+Economic Withholding:
+  - Prohibited: offering capacity above competitive cost when it would set price
+  - IMM monitors offer curves vs. cost data (fuel prices, maintenance cost)
+  - Physical withholding: declaring outages falsely or refusing to dispatch
+    available capacity
+
+Offer Mitigation:
+  - ERCOT IMM can recommend mitigation for offers above competitive benchmarks
+  - Primarily triggered during declared emergencies or tight reserve conditions
+  - Less frequent and less systematic than PJM mitigation
+
+Winter Preparedness (Post-Uri Requirements):
+  - All generation resources must submit annual Weatherization Plan to ERCOT
+  - Plan must demonstrate ability to operate at extreme cold temperatures
+  - Failure to implement plan = potential penalties
+  - ERCOT conducts winter readiness surveys (October/November)
+
+Winter Storm Uri — February 10–20, 2021 (Critical Structural Break):
+  - Historic freeze caused ~33 GW of generation to trip offline
+  - ERCOT came within minutes of uncontrolled grid collapse (EEA-3 declared)
+  - RT prices at $9,000/MWh (above official cap) via PUCT emergency order
+    for several days ($9,000 was set as administrative price ceiling during crisis)
+  - Estimated $50+ billion in economic losses across Texas
+  - Post-Uri reforms: weatherization rules, ECRS creation, PCM debate,
+    increased PUCT oversight
+  - Model implication: MAJOR structural break at 2021-02-10
+    All models must include URI as an identified regime/tail event
+    Training data prior to Uri should be treated with caution for extreme scenarios
+    Uri represents a fundamentally different tail risk than pre-Uri history
+
+Energy Emergency Alert (EEA) Levels:
+  EEA-1: Watch     — reserves below 2,300 MW; voluntary conservation requested
+  EEA-2: Warning   — reserves below 1,750 MW; voltage reduction requested
+  EEA-3: Emergency — reserves critically low; controlled load shedding begins
+  Post-EEA: ERCOT files detailed incident report to PUCT within 30 days
+
+--------------------------------------------------------------------------------
+SECTION 9: DATA SOURCES & API ACCESS
+--------------------------------------------------------------------------------
+
+ERCOT Public Data Website: ercot.com/gridinfo
+  - Free, no registration required for most public data
+  - Updated in near-real-time (15-min SPPs, AS prices, real-time reserves)
+
+Key Data Endpoints:
+  Real-Time:
+    RT SPP (15-min)       Hub and load zone settlement point prices
+    RT SCED LMPs          Node-level (higher granularity; many nodes)
+    ORDC adder            Reserve price adder (5-min)
+    Real-time reserves    Operating reserves available (updated continuously)
+    AS clearing prices    REGUP, REGDN, RRS, ECRS, NSRS (updated each interval)
+
+  Day-Ahead:
+    DAM SPP               DA clearing prices by hub and load zone
+    DAM AS prices         Cleared AS prices
+    Unit commitment       Which units cleared DA (aggregate by fuel)
+
+  Historical:
+    Load forecast         ERCOT 7-day ahead load forecast (published daily)
+    Load actuals          Historical metered load by zone
+    Generation by fuel    Wind, solar, gas, coal, nuclear, hydro (hourly)
+    Outage data           Planned and forced outage reports (aggregated)
+    CRR auction results   Historical CRR clearing prices and volumes
+
+API Access (Weatherford API — primary programmatic access):
+  - ERCOT's official API: requires registration (free)
+  - Some third-party providers offer cleaned ERCOT data APIs (commercial)
+  - Historical depth: SPP data back to 2010 (nodal market start: Dec 2010)
+  - Recommended training start: 2021-02-20 (post-Uri, after emergency price orders ended)
+    or 2022-01-01 for maximum structural consistency
+
+Gas Price Data:
+  - Henry Hub: primary US gas benchmark (EIA API)
+  - Houston Ship Channel: key local gas price for ERCOT gas generation
+    (often diverges from Henry Hub during weather events — CRITICAL for Uri-type scenarios)
+  - Waha Hub (West Texas): important for west zone gas generators and pipeline constraints
+  - EIA API: free, registration required
+
+Wind & Solar Data:
+  - ERCOT publishes wind/solar actual + forecast data publicly
+  - Wind: primarily West Texas (CREZ buildout); model as separate zone feature
+  - Solar: growing rapidly in West and South zones (2022+ solar surge)
+  - Wind forecast error is a key ORDC spike predictor in ERCOT
+
+--------------------------------------------------------------------------------
+SECTION 10: MARKET-SPECIFIC MODELING NOTES
+--------------------------------------------------------------------------------
+
+Key Differences That Drive Model Architecture:
+
+1. ORDC is THE spike mechanism:
+   - In AESO, spikes come from supply cushion exhaustion (same concept, different implementation)
+   - In ERCOT, ORDC mathematically links reserve level to price adder
+   - Key feature: RT reserve level (MW above/below ORDC thresholds) is the primary
+     leading indicator for extreme prices — must be a model feature
+
+2. Negative prices are common and systematic:
+   - West Texas wind oversupply at night creates regular negative hub prices
+   - Model must handle both tails (spike AND negative)
+   - 4-state regime model likely warranted: base / pre-spike / spike / negative
+     (vs. AESO's 3-state where negative is rare)
+
+3. QSE requirement:
+   - No direct market access without a QSE
+   - For a trading strategy: either become a QSE (significant compliance burden)
+     or contract with an existing QSE (fee-based arrangement)
+   - This affects minimum viable position size and implementation timeline
+
+4. 4CP behavior:
+   - Load curtailment around potential CP hours creates identifiable demand dips
+   - This is a systematic, calendar-driven signal (June–September, peak demand hours)
+   - Include 4CP proximity indicator as a model feature for ERCOT demand forecast
+
+5. Hub-to-Zone basis:
+   - Hub prices and load zone prices can diverge significantly during congestion
+   - Model both HB and LZ prices; add congestion features
+
+6. Post-Uri structural break:
+   - Uri is a harder break than WSE in PJM
+   - Pre-2021 ERCOT data should be used cautiously for extreme scenario modeling
+   - Weatherization rules changed generator cold-weather behavior post-Uri
+
+================================================================================
+END OF ERCOT RULE BOOK
+================================================================================

@@ -1,0 +1,248 @@
+PJM MARKET EXPANSION — PLANNING MANUAL
+===============================================================================
+Generated: 2026-03-29
+Based on: current AESO power_trading codebase analysis
+===============================================================================
+
+
+OVERVIEW
+--------
+PJM Interconnection is the largest competitive wholesale electricity market in
+North America (~180 GW, 65 million customers across 13 states + DC). Expanding
+from AESO to PJM represents the highest-value adjacent market opportunity, as
+the infrastructure, ML stack, and backtesting framework are largely reusable.
+A config/pjm.yaml already exists in the project and contains thoughtful
+market-specific parameters — this document outlines what remains to be built.
+
+
+MARKET STRUCTURE DIFFERENCES (AESO vs PJM)
+-------------------------------------------
+
+Dimension              AESO                        PJM
+---------------------------------------------------------------------------
+Market type            Real-time pool, 1 price     Day-Ahead + Real-Time LMP
+Price nodes            1 (province-wide)           1,000+ hubs/zones
+Price cap/floor        $999.99 / $0                $2,000 / -$500
+Spike direction        Long-only (positive)        Bidirectional
+Capacity market        None                        BRA (annual auction)
+Bid deadline           9AM D-1 (NGX forward)       12PM ET D-1 (DA); RT ongoing
+Gas price driver       AECO (Alberta)              Transco Zone 6 / Tetco M3
+Dispatch interval      10-minute                   5-minute
+Settlement             Daily average pool price    LMP per interval per node
+
+
+PRIMARY ALPHA SIGNAL SHIFT
+--------------------------
+AESO: forecast tomorrow's absolute flat price level → long/short NGX forward
+PJM:  forecast DA-vs-RT price divergence → virtual bid (INC/DEC)
+
+  INC (Increment) = sell DA, buy RT → profit when RT < DA
+  DEC (Decrement) = buy DA, sell RT → profit when RT > DA
+
+This DA/RT spread is the dominant PJM strategy. It is already flagged in
+config/pjm.yaml as: da_rt_spread_enabled: true
+
+Secondary alpha: hub-to-hub congestion spreads (e.g., AEP-Dayton vs Western Hub)
+Tertiary:        capacity market seasonal positioning
+
+
+HUB SELECTION (MUST DECIDE FIRST)
+----------------------------------
+PJM has 1,000+ pricing nodes. Recommended starting hubs:
+
+  PJM Western Hub  — most liquid benchmark, reflects system-wide price
+  AEP-Dayton Hub   — alternative liquid benchmark, Midwest focus
+  Eastern Hub      — transmission-constrained vs Western; congestion trades
+
+Recommendation: Start with PJM Western Hub as the primary signal hub.
+It is the most liquid, has the longest clean history, and maps cleanly to
+the AESO "flat price" concept. Add hub-to-hub spread as a second strategy
+once the single-hub model is validated.
+
+
+DATA SOURCES
+------------
+All PJM data is free and public via PJM Data Miner 2:
+  URL: https://dataminer2.pjm.com
+  Auth: API key (free registration)
+  History: back to 1998 for LMP data
+
+Required endpoints (already in config/pjm.yaml):
+  /rt_hrl_lmps        → hourly Real-Time LMP per hub
+  /da_hrl_lmps        → hourly Day-Ahead LMP per hub
+  /gen_by_fuel        → generation mix (gas/coal/nuclear/wind/solar)
+  /load_frcstd_7day   → 7-day ahead load forecast
+  /da_transcon        → DA transmission constraints
+  /inst_load          → real-time instantaneous load
+  /capacity_results_area → BRA capacity auction results
+
+Gas prices (already in config):
+  Source: EIA Henry Hub (already used in AESO)
+  PJM-specific: add Transco Z6 basis (EIA provides this)
+
+
+STRUCTURAL BREAKS (already in config/pjm.yaml)
+-----------------------------------------------
+  2022-12-23: Winter Storm Elliott — PJM had RT prices hit $2,000 cap
+              for multiple days; natural gas supply failure caused ~40 GW
+              of generator outages; fundamental model must learn this tail
+
+  2024-07-01: New BRA accreditation rules — capacity accreditation changed
+              for intermittent resources; changes dispatch dynamics
+
+
+WHAT IS REUSABLE FROM THE CURRENT CODEBASE
+-------------------------------------------
+
+Component                   Reuse Level    Notes
+---------------------------------------------------------------------------
+models/classifier.py            95%        Retrain on PJM price_class
+models/price_forecast.py        85%        Swap feature columns, same XGB
+models/regime.jl                90%        Same HMM math, refit params
+models/garch.jl                 90%        Market-agnostic volatility
+models/har_rv.py                90%        Market-agnostic realized vol
+models/combiner.py              90%        Config-driven, reusable
+backtest/walk_forward_oos.py    70%        Fold logic reusable
+backtest/walk_forward_oos_roll  70%        Same
+Analysis/reporting              90%        Config-driven already
+config/pjm.yaml                100%        Already written, well-structured
+
+
+WHAT MUST BE BUILT NEW
+----------------------
+
+1. pipeline/ingest_pjm.py  [LARGEST EFFORT]
+   - PJM Data Miner 2 REST client (different auth, rate limits, pagination)
+   - Endpoints: rt_hrl_lmps, da_hrl_lmps, gen_by_fuel, load_frcstd_7day
+   - LMP decomposition: Energy + Congestion + Losses per interval
+   - DA/RT spread computation and storage
+   - Historical backfill: 2022-01-01 to present (aligned with config)
+
+2. pipeline/build_pjm_features.py  [MEDIUM EFFORT]
+   PJM-specific features needed:
+   - da_rt_spread          : DA LMP minus RT LMP (primary signal)
+   - lmp_energy            : Energy component of LMP
+   - lmp_congestion        : Congestion component (transmission stress signal)
+   - lmp_loss              : Loss component
+   - nuclear_available_mw  : Nuclear capacity online (key PJM driver)
+   - coal_available_mw     : Coal dispatch level
+   - gas_gen_mw            : Gas generation (same as AESO)
+   - wind_gen_mw           : Wind penetration (same as AESO)
+   - solar_gen_mw          : Solar penetration (larger in PJM than AESO)
+   - load_forecast_error   : DA forecast load vs actual RT (proxy for surprise)
+   - reserve_margin        : Operating reserve margin
+   - transco_z6_basis      : Gas basis vs Henry Hub for eastern PJM
+   - bra_capacity_price    : Current BRA capacity price (seasonal feature)
+
+   Features carried directly from AESO design:
+   - supply_cushion equivalent (available_gen - load)
+   - ramp_deficit equivalent
+   - price_vol_24h
+   - hour_sin, hour_cos
+   - pool_price lags
+
+3. Strategy logic adaptation (walk_forward_pjm.py or config-gated)
+   - Replace NGX physical forward with virtual bid (INC/DEC) settlement
+   - INC P&L = (RT_settle - DA_entry) × size_mw × hours
+   - DEC P&L = (DA_entry - RT_settle) × size_mw × hours
+   - No NGX broker fees; PJM virtual bid fees ~$0.10/MWh
+   - Credit requirements: PJM requires credit posting for virtual positions
+
+
+PJM-SPECIFIC MODEL ADAPTATIONS
+--------------------------------
+
+Regime model:
+  - Same 3-state HMM (base/pre-spike/spike) architecture works
+  - PJM also has a "negative price" regime (wind oversupply) — consider
+    4-state model: base / pre-spike / spike / negative
+  - Spike definition: pool_price > 98th percentile (same threshold as AESO)
+  - Negative definition: pool_price < 2nd percentile (already in config)
+
+Price forecast:
+  - Target: next_day_da_lmp (DA LMP for tomorrow) instead of next_day_flat_price
+  - Alternative target: da_rt_spread for the following day
+  - Add nuclear availability as a key feature — not present in AESO
+
+Classifier:
+  - Same XGBoost architecture
+  - Add nuclear_available_mw and lmp_congestion as features
+  - Winter storm risk: add heating degree day feature and gas basis
+
+Transaction costs (already in config/pjm.yaml):
+  - normal_tc_mwh: $5.00  (tighter than AESO's $3.00 in base regime)
+  - spike_tc_mwh: $20.00  (vs AESO's $12.00)
+  - Virtual bid exchange fee: ~$0.10/MWh (much lower than physical NGX)
+
+
+LABOR ESTIMATE
+--------------
+
+Work Stream                                     Estimated Effort
+---------------------------------------------------------------------------
+PJM data pipeline + historical backfill         2-3 weeks
+PJM feature engineering                         1-2 weeks
+DA/RT spread strategy logic                     1-2 weeks
+Hub selection + validation                      1 week
+Walk-forward backtest tuning + analysis         1-2 weeks
+---------------------------------------------------------------------------
+TOTAL                                           6-10 weeks
+
+Bottleneck: data pipeline. Everything downstream reuses existing code.
+The ML stack, walk-forward framework, statistical tests, and reporting
+are fully portable — only the data ingestion and feature construction
+layers need to be written from scratch.
+
+
+RECOMMENDED BUILD ORDER
+-----------------------
+
+Phase 1 (weeks 1-3): Data foundation
+  1. Register for PJM Data Miner 2 API access
+  2. Write ingest_pjm.py — DA/RT LMPs, gen_by_fuel, load_forecast
+  3. Backfill 2022-01-01 to present (covers Winter Storm Elliott + training)
+  4. Validate data quality: check for gaps, price spikes, fuel mix sanity
+
+Phase 2 (weeks 4-5): Features and models
+  5. Write build_pjm_features.py — all columns listed above
+  6. Run classifier --train on PJM data, evaluate Brier score
+  7. Run regime.jl --fit, inspect 3-regime structure
+  8. Run price_forecast --train, check P50 skill vs naive
+
+Phase 3 (weeks 6-8): Strategy and backtest
+  9. Implement INC/DEC virtual bid strategy in walk_forward_pjm.py
+  10. Run 24-fold expanding walk-forward (2024-01 to 2026-01)
+  11. Run 24-fold rolling walk-forward
+  12. Compare CalMar, DM tests, CV significance across strategies
+
+Phase 4 (weeks 9-10): Validation and refinement
+  13. Stress test on Winter Storm Elliott (Dec 2022) — out-of-sample
+  14. Add hub-to-hub spread strategy if single-hub results are strong
+  15. Review liquidity assumptions — PJM virtual bid volumes are large
+      (PJM clears ~$500M/day in DA market; 10 MW virtual bid = rounding error)
+
+
+KEY DECISIONS TO MAKE BEFORE STARTING
+--------------------------------------
+
+1. Which hub(s) to trade?
+   Recommendation: PJM Western Hub first. Add AEP-Dayton for spread.
+
+2. Virtual bidding vs physical?
+   Virtual (INC/DEC) is lower barrier — no physical assets, simpler credit.
+   Physical requires market participant registration and counterparty credit.
+   Start with virtual.
+
+3. DA forecast or RT forecast as primary signal?
+   DA is cleaner and more liquid. RT arbitrage is harder to capture.
+   Start with DA LMP forecasting.
+
+4. 4-state HMM (add negative regime)?
+   PJM's -$500 floor creates genuine negative price events that AESO lacks.
+   The negative class is already in config (negative_pct_threshold: 2).
+   Consider keeping the 3-state model first and adding negative as a 4th
+   state only if the classifier shows clear negative-regime clustering.
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================
